@@ -1,0 +1,46 @@
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+Market = Literal["US", "KR"]
+AnalysisKind = Literal["market", "stock"]
+AnalysisStatus = Literal["queued", "running", "succeeded", "failed"]
+VerificationStatus = Literal["not_checked", "passed", "failed"]
+
+
+class AnalysisRequest(BaseModel):
+    market: Market
+    as_of: date | None = None
+
+
+class AnalysisSubmission(BaseModel):
+    id: UUID
+
+
+class WatchlistItem(BaseModel):
+    market: Market
+    symbol: str
+
+
+class SampleReport(BaseModel):
+    market: Market
+    symbol: str | None
+    trading_date: date
+    timezone: str
+    currency: Literal["USD", "KRW"]
+    data_as_of: datetime
+    summary: str
+
+
+class AnalysisDetail(BaseModel):
+    id: UUID
+    kind: AnalysisKind
+    market: Market
+    symbol: str | None
+    as_of: date
+    status: AnalysisStatus
+    verification_status: VerificationStatus
+    result: SampleReport | None
+    error: str | None
