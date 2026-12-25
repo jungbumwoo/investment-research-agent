@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from threading import Event
 from uuid import uuid4
 
@@ -7,9 +7,33 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
+from app.domain.analysis import AnalysisDetail
 from app.main import app
 from app.repositories.analysis import AnalysisRow, WatchlistRow
 from app.workflows import analysis_workflow
+
+
+def test_claim_uses_database_creation_time(client):
+    """선점하면 DB 생성 시각을 가진 AnalysisDetail을 반환하고 조회 API는 내부 시각을 제외한다."""
+    # Given
+    repository = app.state.repository
+    analysis_id = repository.create("market", "US", None, date(2025, 1, 3))
+    with repository.sessions.begin() as session:
+        row = session.get(AnalysisRow, str(analysis_id))
+        created_at = row.created_at
+        row.created_at = created_at - timedelta(seconds=3)
+
+    # When
+    claimed = repository.claim(analysis_id)
+    detail = client.get(f"/v1/analyses/{analysis_id}").json()
+
+    # Then
+    assert type(claimed) is AnalysisDetail
+    assert claimed.created_at == created_at - timedelta(seconds=3)
+    assert not hasattr(claimed, "claimed_at")
+    assert detail["status"] == "running"
+    assert "created_at" not in detail
+    assert "claimed_at" not in detail
 
 
 @pytest.mark.parametrize(
@@ -158,11 +182,14 @@ def test_watchlist_empty(client):
     assert response.json() == []
 
 
-def test_node_failure_is_persisted(migrated_database, monkeypatch):
-    """시장 분석 노드가 예외를 던지면 조회 결과에 실패 상태와 오류 코드가 기록된다."""
+@pytest.mark.parametrize("failure", ["exception", "missing_report"])
+def test_node_failure_is_persisted(migrated_database, monkeypatch, failure):
+    """시장 분석 노드가 예외를 던지거나 보고서를 반환하지 않으면 실패 상태와 오류 코드가 조회된다."""
     # Given
     def failing_node(state):
-        raise RuntimeError("injected node failure")
+        if failure == "exception":
+            raise RuntimeError("injected node failure")
+        return {"result": None}
 
     monkeypatch.setattr(analysis_workflow, "market_analysis", failing_node)
 

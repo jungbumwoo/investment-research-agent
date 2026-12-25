@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import uuid4
 
 import pytest
@@ -31,6 +31,7 @@ def test_analysis_node_report(
         market=market,
         symbol=symbol,
         as_of=date(2025, 1, 3),
+        created_at=datetime(2025, 1, 3, 18, 0),
         status="running",
         verification_status="not_checked",
         result=None,

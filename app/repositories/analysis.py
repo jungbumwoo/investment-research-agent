@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, Date, String, select, update
+from sqlalchemy import JSON, Date, DateTime, FetchedValue, String, select, update
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from app.domain.analysis import (
@@ -25,6 +27,11 @@ class AnalysisRow(Base):
     market: Mapped[str] = mapped_column(String(2))
     symbol: Mapped[str | None] = mapped_column(String(32))
     as_of: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql"),
+        nullable=False,
+        server_default=FetchedValue(),
+    )
     status: Mapped[str] = mapped_column(String(10))
     verification_status: Mapped[str] = mapped_column(String(12))
     result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
@@ -80,14 +87,19 @@ class ResearchRepository:
             return AnalysisDetail.model_validate(row, from_attributes=True)
 
     def finish(
-        self, analysis_id: UUID, *, result: SampleReport | None, error: str | None
+        self,
+        analysis_id: UUID,
+        *,
+        status: Literal["succeeded", "failed"],
+        result: SampleReport | None,
+        error: str | None,
     ) -> None:
         with self.sessions.begin() as session:
             session.execute(
                 update(AnalysisRow)
                 .where(AnalysisRow.id == str(analysis_id), AnalysisRow.status == "running")
                 .values(
-                    status="succeeded" if result is not None else "failed",
+                    status=status,
                     result=result.model_dump(mode="json") if result is not None else None,
                     error=error,
                 )

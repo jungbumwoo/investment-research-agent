@@ -1,6 +1,9 @@
 services:
   api:
     build: .
+    volumes:
+      - ./app:/service/app
+      - ./migrations:/service/migrations
     environment:
       DATABASE_URL: mysql+pymysql://research:research-local@db:3306/research?charset=utf8mb4
     depends_on:

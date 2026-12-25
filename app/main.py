@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +14,8 @@ from app.repositories.analysis import ResearchRepository
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logging.basicConfig()
+    logging.getLogger("app.jobs").setLevel(logging.INFO)
     engine = create_engine(database_url(), pool_pre_ping=True)
     try:
         repository = ResearchRepository(sessionmaker(engine))

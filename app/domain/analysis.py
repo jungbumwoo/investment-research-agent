@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Market = Literal["US", "KR"]
 AnalysisKind = Literal["market", "stock"]
@@ -41,6 +41,7 @@ class AnalysisDetail(BaseModel):
     market: Market
     symbol: str | None
     as_of: date
+    created_at: datetime = Field(exclude=True)
     status: AnalysisStatus
     verification_status: VerificationStatus
     result: SampleReport | None
