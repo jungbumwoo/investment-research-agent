@@ -64,7 +64,7 @@ esac
 
 ## API 점검표
 
-종목 노드는 고정 자료를 사용하고 시장 노드는 외부 공급자를 조회한다. 프로젝트 루트에서 1단계에서 설정한 `TEST_API_URL`을 사용한다. HTTP 상태와 응답 본문을 모두 확인한다.
+종목 노드는 [시세 DB](../../README.md#시세-db)의 일봉을 사용하고 시장 노드는 시세 DB와 외부 공급자를 조회한다. 격리된 환경에서 종목 분석을 확인하려면 1단계 전에 `MARKET_DATABASE_DOCKER_URL`을 셸에 지정한다. 지정할 수 없으면 종목 분석 제출이 503인지 확인하고 종목 분석과 그 웹 페이지는 미검증으로 표시한다. 프로젝트 루트에서 1단계에서 설정한 `TEST_API_URL`을 사용한다. HTTP 상태와 응답 본문을 모두 확인한다.
 
 ### 관심 종목과 종목 분석
 
@@ -81,7 +81,7 @@ curl -si "$TEST_API_URL/v1/analyses/$ANALYSIS_ID"
 ```
 
 - 조회는 200이어야 한다. `queued`와 `running`이면 계속 조회하고 `failed`이면 `error`를 보고한다. 제한 시간까지 완료되지 않으면 시간 초과로 처리한다.
-- `succeeded`이면 제출 ID 일치, `error=null`, `kind=stock`, `market=KR`, `symbol="005930"`, `result.workflow_node=stock_analysis`, `result.currency=KRW`, 비어 있지 않은 `result.summary`를 확인한다.
+- `succeeded`이면 제출 ID 일치, `error=null`, `kind=stock`, `market=KR`, `symbol="005930"`, `result.workflow_node=stock_analysis`, `result.currency=KRW`, 비어 있지 않은 `result.summary`, `result.latest`를 확인한다. `result.history`는 `1M`, `3M`, `6M`, `9M`, `12M` 순서의 5개 항목이다.
 
 ### 분석 결과 웹 페이지
 
@@ -106,7 +106,8 @@ plain = lambda value: re.sub(r"\[([^\]]*)\]\(https?://(?:[^\s()]|\([^\s()]*\))+\
 result = detail["result"]
 expected = [detail["id"], detail["market"], detail["as_of"], result["trading_date"], result["currency"]]
 if result["workflow_node"] == "stock_analysis":
-    expected += [result["symbol"], result["summary"]]
+    expected += [result["symbol"], result["summary"], result["latest"]["date"]]
+    expected += [value for item in result["history"] for value in (item["period"] + " 전", item["candle"]["date"])]
 else:
     evaluation = result["evaluation"]
     expected += [result["summary"], evaluation["uncertainty"]]
@@ -131,7 +132,7 @@ EOF
 ```
 
 - 페이지는 200 `text/html`, 스타일시트는 200이며 `missing`은 0이다.
-- 시장 분석 페이지는 브라우저에서도 연다. 섹터·매크로·심리 순서, S&P 500(`^GSPC`)이나 KOSPI(`^KS11`)가 먼저 나오는 순서, 근거 ID를 눌렀을 때 출처로 이동하는지, 좁은 화면에서 잘리는 내용이 없는지 확인한다. 브라우저를 쓸 수 없으면 미검증으로 표시한다.
+- 시장 분석 페이지는 브라우저에서도 연다. 섹터·매크로·심리 순서, `SPY`나 KOSPI(`^KS11`)가 먼저 나오는 순서, 근거 ID를 눌렀을 때 출처로 이동하는지, 좁은 화면에서 잘리는 내용이 없는지 확인한다. 브라우저를 쓸 수 없으면 미검증으로 표시한다.
 - 위 스크립트는 글자가 있는지만 확인한다. 값이 올바른 위치에 있는지와 가격·수익률의 표시 형식은 브라우저에서 확인한다.
 
 ### 잘못된 입력과 없는 리소스
@@ -155,4 +156,4 @@ curl -si "$TEST_API_URL/v1/market/latest?market=$MARKET"
 - 응답은 200이고 `market`은 요청한 시장과 동일하다.
 - `result.workflow_node`는 `market_analysis`다. `result.findings`의 `sector`, `macro`, `sentiment`는 각각 요약이 있고 해당 `source_id`가 `inputs.source_ids`의 같은 항목과 일치한다.
 
-API 계약은 [API 명세](../api.md), 자료는 [종목 자료](../../app/jobs/samples.py)와 [시장 자료](../../app/providers/market_data.py)를 기준으로 관리한다. 엔드포인트나 샘플 변경 시 이 점검표와 [HTTP 테스트](../../tests/e2e/test_market_http.py)를 함께 확인한다. 보고서 필드를 바꾸면 [웹 템플릿](../../app/web/templates)과 [웹 테스트](../../tests/integration/test_web.py), 위 비교 스크립트도 확인한다.
+API 계약은 [API 명세](../api.md), 자료는 [시세 DB 조회](../../app/providers/market_db.py)와 [시장 자료](../../app/providers/market_data.py)를 기준으로 관리한다. 엔드포인트나 자료 출처 변경 시 이 점검표와 [HTTP 테스트](../../tests/e2e/test_market_http.py)를 함께 확인한다. 보고서 필드를 바꾸면 [웹 템플릿](../../app/web/templates)과 [웹 테스트](../../tests/integration/test_web.py), 위 비교 스크립트도 확인한다.

@@ -45,6 +45,7 @@
         <dt>갭 / 장중</dt><dd>{{ action.gap_pct | pct }} / {{ action.intraday_pct | pct }}</dd>
         <dt>장중 유형</dt><dd>{{ action.pattern or action.missing_reason or "없음" }}</dd>
         <dt>반전 시각</dt><dd>{{ action.turning_at | localtime(zone) }}{% if action.multiple_reversals %} (복수 반전){% endif %}</dd>
+        {% if action.observed_until and action.observed_until < b.closed %}<dt>장중 관측</dt><dd>{{ action.observed_until | localtime(zone) }}까지 (이후 5분봉 없음)</dd>{% endif %}
         {% if action.missing_reason %}<dt>결측 사유</dt><dd>{{ action.missing_reason }}</dd>{% endif %}
       </dl>
       <h4>구간 수익률</h4>

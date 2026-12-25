@@ -19,7 +19,8 @@ FACT_LABELS = {
     "title": "제목", "summary": "요약", "url": "원문", "from": "시작", "first": "시작값", "last": "마지막값",
     "benchmark": "벤치마크", "proxy_etf": "대용 ETF", "method": "산출 방법", "currency": "통화",
     "estimated_value": "추정 거래대금", "comparable_days": "비교 거래일 수",
-    "vs_prior_pct": "전일 대비(%)", "vs_20d_pct": "20일 평균 대비(%)",
+    "vs_prior_pct": "전일 대비(%)", "basis": "산출 기준", "date": "거래일",
+    "asset": "자산", "role": "구분", "change_bp": "변화(bp)", "change_pct": "변화율(%)", "vs_20d_pct": "20일 평균 대비(%)",
 }
 # 마크다운 링크(URL 안의 괄호 한 겹 허용) 또는 20자리 근거 ID
 TOKEN = re.compile(

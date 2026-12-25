@@ -3,10 +3,16 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from app.domain.analysis import AnalysisDetail, AnalysisKind, AnalysisRequest, AnalysisSubmission
-from app.jobs.samples import SAMPLES
-from app.providers.market_data import trading_day
+from app.analysts.stock import stock_bars
+from app.providers.market_data import MarketError, trading_day
 
 router = APIRouter(prefix="/v1/analyses")
+
+STOCK_ERRORS = {
+    "stock_unknown_symbol": (422, "Unknown symbol for the selected market"),
+    "stock_missing_prices": (422, "No daily price is available on or before as_of"),
+    "market_db_unavailable": (503, "Market database is unavailable"),
+}
 
 
 def submit_analysis(
@@ -16,18 +22,16 @@ def submit_analysis(
     kind: AnalysisKind,
     symbol: str | None = None,
 ) -> AnalysisSubmission:
-    if symbol is not None and symbol != SAMPLES[body.market].symbol:
-        raise HTTPException(422, "Unknown symbol for the selected market")
-
-    if kind == "market":
-        try:
+    try:
+        if kind == "market":
             day = trading_day(body.market, body.as_of)
-        except ValueError:
-            raise HTTPException(422, "No completed session on or before as_of") from None
-    else:
-        day = SAMPLES[body.market].trading_date
-        if body.as_of and body.as_of < day:
-            raise HTTPException(422, "No sample is available on or before as_of")
+        else:
+            day = max(stock_bars(body.market, symbol, body.as_of))
+    except ValueError:
+        raise HTTPException(422, "No completed session on or before as_of") from None
+    except MarketError as exc:
+        status, detail = STOCK_ERRORS[str(exc)]
+        raise HTTPException(status, detail) from None
 
     as_of = body.as_of or day
     analysis_id = request.app.state.repository.create(kind, body.market, symbol, as_of)

@@ -4,11 +4,10 @@ from uuid import uuid4
 import pytest
 
 from app.domain.analysis import AnalysisDetail
-from app.jobs.samples import SAMPLES
 from app.workflows.analysis_workflow import market_analysis, stock_analysis
 
 
-@pytest.mark.usefixtures("market_http")
+@pytest.mark.usefixtures("market_http", "market_db")
 @pytest.mark.parametrize(
     ("node", "kind", "market", "symbol", "expected_node"),
     [
@@ -24,7 +23,7 @@ def test_analysis_node_report(
         market,
         symbol,
         expected_node):
-    """시장·종목 노드는 원본 샘플을 보존하고 요청한 심볼과 실행 노드를 새 보고서에 기록한다."""
+    """시장·종목 노드는 요청한 심볼과 실행 노드를 새 보고서에 기록한다."""
     # Given
     analysis = AnalysisDetail(
         id=uuid4(),
@@ -38,8 +37,6 @@ def test_analysis_node_report(
         result=None,
         error=None,
     )
-    original = SAMPLES[market].model_copy(deep=True)
-
     # When
     report = node({"analysis": analysis})["result"]
 
@@ -47,4 +44,3 @@ def test_analysis_node_report(
     assert report.market == market
     assert report.symbol == symbol
     assert report.workflow_node == expected_node
-    assert SAMPLES[market] == original

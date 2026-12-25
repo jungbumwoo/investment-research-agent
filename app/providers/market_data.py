@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -11,7 +12,12 @@ import httpx
 
 from app.domain.market import Market, SectorPrices
 from app.domain.research import Benchmark, BenchmarkReport, Search, Segment, Source
+from app.providers import market_db
 from app.quantitative.price_action import complete_path, pct, price_action, volatility
+
+
+logger = logging.getLogger(__name__)
+DB_DATASET = "Market DB daily"
 
 
 class MarketError(Exception):
@@ -21,10 +27,12 @@ class MarketError(Exception):
 CALENDARS = {"US": "XNYS", "KR": "XKRX"}
 ZONES = {"US": "America/New_York", "KR": "Asia/Seoul"}
 BENCHMARKS = {
-    "US": {"^GSPC": "S&P 500", "QQQ": "Invesco QQQ ETF"},
+    "US": {"SPY": "SPDR S&P 500 ETF", "QQQ": "Invesco QQQ ETF"},
     "KR": {"^KS11": "KOSPI", "^KQ11": "KOSDAQ Composite"},
 }
-TURNOVER_ETFS = {"^GSPC": "SPY", "QQQ": "QQQ", "^KS11": "069500.KS", "^KQ11": "229200.KS"}
+TURNOVER_ETFS = {"SPY": "SPY", "QQQ": "QQQ", "^KS11": "069500.KS", "^KQ11": "229200.KS"}
+# 시장 전체의 하루 움직임을 판정하는 벤치마크만 5분봉을 조회한다. 나머지는 일봉을 쓴다.
+INTRADAY_SYMBOLS = frozenset(symbol for names in BENCHMARKS.values() for symbol in names)
 SECTORS = {
     "US": ("XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC"),
     "KR": ("091160.KS", "091170.KS", "091180.KS", "117680.KS", "117700.KS", "117460.KS"),
@@ -62,8 +70,9 @@ class Evidence:
         self.searches.append(record)
         return record
 
-    def add(self, record, key, observed, facts, published=None, publisher="Yahoo Finance"):
+    def add(self, record, key, observed, facts, published=None, publisher=None):
         published = published or observed
+        publisher = publisher or ("Market DB" if record.dataset == DB_DATASET else "Yahoo Finance")
         if observed.tzinfo is None or published.tzinfo is None:
             raise ValueError("Timezone required")
         if not record.start <= observed <= record.end or published > record.end:
@@ -103,13 +112,31 @@ def chart(book: Evidence, symbol: str, interval: str, start: datetime, end: date
         return record, {}
 
 
+def db_daily(book, market, symbol, dates, start, end):
+    """필요한 거래일이 DB에 모두 있을 때만 사용한다. 한 시계열에 두 공급자를 섞지 않는다."""
+    try:
+        bars = market_db.daily_bars(market, symbol, dates[0], dates[-1])
+    except market_db.MarketDatabaseUnavailable as exc:
+        logger.warning("symbol=%s market database unavailable reason=%s; using Yahoo", symbol, exc)
+        return None
+    if not bars or any(day not in bars for day in dates):
+        logger.info("symbol=%s daily bars not complete in market database; using Yahoo", symbol)
+        return None
+    record = book.search(DB_DATASET, f"{symbol} 1d", start, end)
+    return record, [bars[day].model_dump(exclude={"date"}) for day in dates]
+
+
 def daily(book, market, symbol, day):
     opened, closed = session(market, day)
-    record, rows = chart(book, symbol, "1d", opened.replace(hour=0, minute=0) - timedelta(days=60), closed)
     calendar = xc.get_calendar(CALENDARS[market])
-    dates = calendar.sessions_window(day, -21)
+    dates = [d.date() for d in calendar.sessions_window(day, -21)]
+    start = opened.replace(hour=0, minute=0) - timedelta(days=60)
+    found = db_daily(book, market, symbol, dates, start, closed)
+    if found:
+        return found
+    record, rows = chart(book, symbol, "1d", start, closed)
     by_day = {at.date(): bar for at, bar in rows.items()}
-    return record, [by_day.get(d.date()) for d in dates]
+    return record, [by_day.get(d) for d in dates]
 
 
 def minutes(book, symbol, opened, closed):
@@ -181,7 +208,6 @@ def observe_benchmark(book, market, symbol, day, opened, closed) -> BenchmarkRep
 
 
 def sector_data(book: Evidence, obs: Observation):
-    segments = obs.segments()
     prices = []
     for symbol in SECTORS[obs.market]:
         record, rows = daily(book, obs.market, symbol, obs.closed.date())
@@ -201,18 +227,6 @@ def sector_data(book: Evidence, obs: Observation):
         facts["return_5d_pct"] = pct(closes[-6], closes[-1])
         facts["return_20d_pct"] = pct(closes[-21], closes[-1])
         facts["daily_return_pct"] = daily_return
-        if segments:
-            intraday, bars = minutes(book, symbol, obs.opened, obs.closed)
-            bars[obs.opened] = rows[-1].get("open")
-            for key, segment in segments.items():
-                if not bars.get(segment.start) or not bars.get(segment.end):
-                    intraday.error = intraday.error or "incomplete_segments"
-                    continue
-                change = pct(bars[segment.start], bars[segment.end])
-                book.add(intraday, f"{symbol}/5m/{key}/{segment.end}", segment.end, {
-                    "segment": key, "start": segment.start.isoformat(), "etf": symbol,
-                    "return_pct": change, "relative_pp": round(change - segment.return_pct, 8),
-                })
         book.add(record, f"{symbol}/1d/{obs.closed.date()}", obs.closed, facts)
     if not prices:
         raise MarketError("sector_missing_prices")
@@ -224,14 +238,16 @@ def sentiment_data(book: Evidence, obs: Observation):
         prior_volatility(book, obs.market, benchmark)
     risk, safe = ("SPY", "GLD") if obs.market == "US" else ("069500.KS", "132030.KS")
     for symbol in (risk, safe):
-        record, bars = minutes(book, symbol, obs.opened, obs.closed)
-        start, end = obs.opened + timedelta(minutes=5), obs.closed
-        if start in bars and end in bars:
-            book.add(record, f"{symbol}/5m/{end}", end, {
-                "asset": symbol, "role": "risk" if symbol == risk else "safe",
-                "currency": "USD" if obs.market == "US" else "KRW",
-                "from": start.isoformat(), "return_pct": pct(bars[start], bars[end]),
-            })
+        record, rows = daily(book, obs.market, symbol, obs.closed.date())
+        previous, current = rows[-2:]
+        if not previous or not current:
+            record.error = record.error or "no_comparison"
+            continue
+        book.add(record, f"{symbol}/1d/{obs.closed.date()}", obs.closed, {
+            "asset": symbol, "role": "risk" if symbol == risk else "safe",
+            "currency": "USD" if obs.market == "US" else "KRW",
+            "basis": "전 거래일 종가 대비 당일 일봉", "return_pct": pct(previous["close"], current["close"]),
+        })
 
 
 def prior_volatility(book: Evidence, market: Market, b: Benchmark):
@@ -300,25 +316,50 @@ def breadth(members):
 
 
 def macro_data(book: Evidence, obs: Observation):
-    """거래소 마감 이전에 관측된 금리·환율 신호만 제공한다."""
+    """금리·환율은 당일 일봉이 거래소 마감 뒤의 값을 담을 수 있어 전 거래일까지만 제공한다."""
+    calendar = xc.get_calendar(CALENDARS[obs.market])
+    prior = calendar.previous_session(obs.closed.date()).date()
+    known_at = session(obs.market, prior)[1]
     symbols = ("^TNX", "^IRX", "DX-Y.NYB") if obs.market == "US" else ("KRW=X", "USDJPY=X")
     for symbol in symbols:
-        record, bars = minutes(book, symbol, obs.opened, obs.closed)
-        if len(bars) < 2:
+        record, rows = daily(book, obs.market, symbol, prior)
+        previous, current = rows[-2:]
+        if not previous or not current:
             record.error = record.error or "no_comparison"
             continue
-        start, end = min(bars), max(bars)
-        facts = {"symbol": symbol, "from": start.isoformat(), "first": bars[start], "last": bars[end]}
+        first, last = previous["close"], current["close"]
+        facts = {"symbol": symbol, "date": prior.isoformat(), "basis": "전 거래일 일봉",
+                 "first": first, "last": last}
         if symbol in ("^TNX", "^IRX"):
-            facts["change_bp"] = round((bars[end] - bars[start]) * 100, 4)
+            facts["change_bp"] = round((last - first) * 100, 4)
         else:
-            facts["change_pct"] = pct(bars[start], bars[end])
-        book.add(record, f"{symbol}/5m/{end}", end, facts)
+            facts["change_pct"] = pct(first, last)
+        book.add(record, f"{symbol}/1d/{prior}", known_at, facts)
+
+
+def daily_turnover(book: Evidence, market: Market, b: BenchmarkReport, symbol: str):
+    """5분봉을 쓰지 않는 ETF는 하루 전체 거래대금을 일봉으로 추정한다."""
+    record, rows = daily(book, market, symbol, b.closed.date())
+    totals = [row["close"] * row["volume"] if row and row.get("volume") else None for row in rows]
+    if not totals[-1]:
+        record.error = record.error or "incomplete_turnover"
+        return
+    history = [value for value in totals[:-1] if value]
+    book.add(record, f"{symbol}/turnover/{b.closed}", b.closed, {
+        "benchmark": b.symbol, "proxy_etf": symbol, "method": "일봉 종가 × 거래량",
+        "currency": "USD" if market == "US" else "KRW",
+        "estimated_value": totals[-1], "comparable_days": len(history),
+        "vs_prior_pct": pct(totals[-2], totals[-1]) if totals[-2] else None,
+        "vs_20d_pct": pct(mean(history), totals[-1]) if len(history) == 20 else None,
+    })
 
 
 def turnover(book: Evidence, market: Market, b: BenchmarkReport):
     """벤치마크별 ETF 거래대금 추정치를 과거 거래일의 같은 시각과 비교한다."""
     symbol = TURNOVER_ETFS[b.symbol]
+    if symbol not in INTRADAY_SYMBOLS:
+        daily_turnover(book, market, b, symbol)
+        return
     calendar = xc.get_calendar(CALENDARS[market])
     days = calendar.sessions_window(b.closed.date(), -21)
     first = session(market, days[0].date())[0]

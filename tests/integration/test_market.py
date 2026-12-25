@@ -1,5 +1,6 @@
 from datetime import date
 import json
+from urllib.parse import unquote
 from unittest.mock import Mock
 from threading import Barrier, Event
 
@@ -261,11 +262,11 @@ def test_reject_inconsistent_classification(client, monkeypatch):
 
 
 @pytest.mark.parametrize("market,primary,secondary", [
-    ("US", "^GSPC", "QQQ"),
+    ("US", "SPY", "QQQ"),
     ("KR", "^KS11", "^KQ11"),
 ])
 def test_joint_benchmarks(client, monkeypatch, market, primary, secondary):
-    """두 기준의 등락이 다르면 한 보고서에 각 흐름과 섹터 상대수익률을 담아 여섯 번만 호출한다."""
+    """두 기준의 등락이 다르면 한 보고서에 각 흐름과 섹터의 일간 상대수익률을 담아 여섯 번만 호출한다."""
     # Given
     original = llm.market_model
     calls = []
@@ -297,11 +298,39 @@ def test_joint_benchmarks(client, monkeypatch, market, primary, secondary):
     assert first["rationale"] != second["rationale"]
     for row in report["findings"]["inputs"]["prices"]:
         assert row["relative_daily_pp"] == {primary: 0, secondary: pytest.approx(100 * 2 / 101)}
-    facts = [source["facts"] for source in report["sources"].values()]
-    intraday = {item["segment"]: item for item in facts if "segment" in item}
-    assert set(intraday) == {primary + ":s0", secondary + ":s0", secondary + ":s1"}
-    assert intraday[primary + ":s0"]["relative_pp"] == 0
-    assert intraday[secondary + ":s0"]["relative_pp"] == 3
+    assert not any("segment" in source["facts"] for source in report["sources"].values())
+
+
+def test_intraday_bars_only_for_benchmarks(client, monkeypatch):
+    """5분봉은 SPY, QQQ, KOSPI, KOSDAQ만 조회하고 나머지 자료는 일봉을 쓴다."""
+    # Given
+    original = httpx.get
+    intraday = set()
+
+    def record(url, *, params, **kwargs):
+        if params["interval"] == "5m":
+            intraday.add(unquote(url.rsplit("/", 1)[1]))
+        return original(url, params=params, **kwargs)
+
+    monkeypatch.setattr(httpx, "get", record)
+
+    # When
+    us, kr = submit(client, "US"), submit(client, "KR")
+
+    # Then
+    assert us["status"] == kr["status"] == "succeeded"
+    assert intraday == {"SPY", "QQQ", "^KS11", "^KQ11"}
+    for report, market_assets, macro, proxies in (
+        (us, {"SPY", "GLD"}, {"^TNX", "^IRX", "DX-Y.NYB"}, set()),
+        (kr, {"069500.KS", "132030.KS"}, {"KRW=X", "USDJPY=X"}, {"069500.KS", "229200.KS"}),
+    ):
+        facts = [source["facts"] for source in report["result"]["sources"].values()]
+        assert {item["asset"] for item in facts if "asset" in item} == market_assets
+        dated = [item for item in facts if item.get("basis") == "전 거래일 일봉"]
+        assert {item["symbol"] for item in dated} == macro
+        assert all(item["date"] < report["result"]["trading_date"] for item in dated)
+        daily_turnover = {item["proxy_etf"] for item in facts if item.get("method") == "일봉 종가 × 거래량"}
+        assert daily_turnover == proxies
 
 
 def test_missing_secondary_intraday(client, monkeypatch):
@@ -351,33 +380,6 @@ def test_secondary_daily_is_required(client, monkeypatch):
     assert detail["error"] == "price_missing_daily"
     assert detail["result"] is None
     post.assert_not_called()
-
-
-def test_segment_cannot_use_other_benchmark_relative_return(client, monkeypatch):
-    """같은 시각에 끝나는 QQQ 구간의 상대수익률을 S&P 500 구간의 근거로 쓰면 검증에 실패한다."""
-    # Given
-    original = llm.market_model
-
-    def mismatched_segment(node, model_id, prompt):
-        content, actual = original(node, model_id, prompt)
-        if node == "sector":
-            data = json.loads(prompt.split("\n")[-1].split(": ", 1)[-1])
-            uid = next(uid for uid, source in data["sources"].items()
-                       if source["facts"].get("segment") == "QQQ:s1")
-            msg = content["output"][-1]["content"][0]
-            output = json.loads(msg["text"])
-            output["analysis"].update(segment="^GSPC:s0", evidence=[uid])
-            msg["text"] = json.dumps(output)
-        return content, actual
-
-    monkeypatch.setattr(llm, "market_model", mismatched_segment)
-
-    # When
-    detail = submit(client, "US")
-
-    # Then
-    assert detail["error"] == "sector_invalid_source"
-    assert detail["result"] is None
 
 
 def test_native_search_report(client, monkeypatch):

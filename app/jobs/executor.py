@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 TIMING_LOG = "analysis_id=%s status=%s queue_lag_ms=%.3f workflow_duration_ms=%.3f"
 
 
-class SampleExecutor:
+class AnalysisExecutor:
     def __init__(self, repository: ResearchRepository) -> None:
         self.repository = repository
         # FastAPI 시작 시 그래프를 한 번 컴파일하고 각 분석 요청에서 재사용한다.

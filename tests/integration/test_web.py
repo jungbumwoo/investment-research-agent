@@ -58,7 +58,7 @@ def test_stock_page(client):
     page = client.get(f"/analyses/{analysis_id}").text
 
     assert "005930" in page
-    assert "한국 시장 기준일의 고정 샘플 보고서입니다." in page
+    assert "12M 전" in page and "101.00" in page
 
 
 @pytest.mark.parametrize(("status", "error", "expected", "refresh"), [

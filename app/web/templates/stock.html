@@ -2,3 +2,24 @@
   <h2>요약</h2>
   <p>{{ result.summary }}</p>
 </section>
+<section>
+  <h2>일봉</h2>
+  {% if result.latest %}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>시점</th><th>거래일</th><th>시가</th><th>고가</th><th>저가</th><th>종가</th><th>거래량</th><th>이후 등락</th></tr></thead>
+    <tbody>
+    {% set c = result.latest %}
+      <tr><td>기준</td><td>{{ c.date }}</td><td>{{ c.open | price }}</td><td>{{ c.high | price }}</td><td>{{ c.low | price }}</td><td>{{ c.close | price }}</td><td>{{ "{:,}".format(c.volume) }}</td><td>-</td></tr>
+    {% for item in result.history %}
+      {% set c = item.candle %}
+      <tr><td>{{ item.period }} 전{% if item.truncated %} (최초){% endif %}</td><td>{{ c.date }}</td><td>{{ c.open | price }}</td><td>{{ c.high | price }}</td><td>{{ c.low | price }}</td><td>{{ c.close | price }}</td><td>{{ "{:,}".format(c.volume) }}</td><td>{{ item.change_pct | pct }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if result.history | selectattr("truncated") | list %}<p class="meta">(최초)는 이력이 짧아 조회되는 가장 이른 일봉입니다.</p>{% endif %}
+  {% else %}
+  <p>저장된 일봉이 없습니다.</p>
+  {% endif %}
+</section>

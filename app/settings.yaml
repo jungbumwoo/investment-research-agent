@@ -7,3 +7,4 @@ models:
 # 반론 모델 호출 한도. max_tokens에는 thinking 토큰도 포함된다.
 counter_max_tokens: 16000
 counter_timeout_seconds: 300
+# 시세 DB 접속 주소는 MARKET_DATABASE_URL 환경변수로 지정한다.

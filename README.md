@@ -108,13 +108,28 @@ curl "http://localhost:8000/v1/analyses/$ANALYSIS_ID"
 curl http://localhost:8000/v1/watchlist
 ```
 
-실행 중에는 `queued` 또는 `running`으로 조회되며, 완료 후에는 `succeeded`와 분석 보고서를 반환합니다. 종목 분석은 기존 고정 자료를 사용합니다.
+실행 중에는 `queued` 또는 `running`으로 조회되며, 완료 후에는 `succeeded`와 분석 보고서를 반환합니다. 종목 분석은 시세 DB의 일봉을 사용하며 모델을 호출하지 않습니다.
 
 완료 결과의 `workflow_node`는 `market_analysis` 또는 `stock_analysis`입니다. 노드 실행에 실패하면 `error`가 `analysis_failed`로 표시됩니다. API 시작 시 남아 있는 `queued` 및 `running` 작업은 `failed`와 `analysis_interrupted`로 기록되며, 분석이 필요하면 다시 제출할 수 있습니다.
 
-고정 종목 샘플은 미국 AAPL과 한국 005930입니다. 두 샘플의 거래일은 2025-01-03이며, `as_of`를 생략하면 이 거래일을 사용합니다. 그보다 이른 날짜를 요청하면 `422`를 반환합니다.
+종목 보고서의 `result.latest`는 기준일 이하의 마지막 일봉이고 `result.history`는 그로부터 1M, 3M, 6M, 9M, 12M 전(휴장일이면 직전 거래일)의 일봉입니다. 상장 이력이 짧으면 가장 이른 일봉을 넣고 `truncated`를 `true`로 표시합니다. `change_pct`는 해당 일봉 종가 대비 최신 종가의 등락률입니다. 시세 DB에 없는 종목은 `422`, DB에 접속할 수 없으면 `503`을 반환합니다. 최신 일봉의 날짜는 `result.trading_date`에서 확인합니다.
 
 전체 API 목록과 단계별 계약은 [API 명세](docs/api.md)와 [구현 계획](plan.md)을 참고합니다.
+
+## 시세 DB
+
+종목 분석과 시장 분석의 일봉은 별도 MySQL(`trading_db`, 3306)에서 읽습니다. 이 서비스는 조회만 하며 스키마와 적재는 해당 DB를 관리하는 프로젝트가 담당합니다. `.env`에 [.env.example](.env.example) 형식으로 접속 주소를 지정합니다.
+
+| 환경변수 | 용도 |
+| --- | --- |
+| `MARKET_DATABASE_URL` | 로컬에서 실행한 API가 접속하는 주소 |
+| `MARKET_DATABASE_DOCKER_URL` | Docker의 API가 접속하는 주소. 호스트는 `host.docker.internal` |
+
+- `ts`는 UTC로 저장된 일봉 시작 시각이며, 가장 가까운 0시의 날짜를 거래일로 읽습니다. 거래일 0시 UTC와 현지 0시를 UTC로 바꾼 값을 모두 처리합니다. 장 마감 시각을 `ts`로 저장하는 방식은 지원하지 않습니다.
+- 시세 DB에는 쓰지 않으며 연결을 읽기 전용 세션으로 엽니다. 일봉은 `interval_dim.code='1d'`이고 `is_final=1`인 행만 사용합니다.
+- 시장 분석은 심볼별로 필요한 21거래일이 DB에 모두 있을 때 DB를 사용하고, 그렇지 않으면 그 심볼 전체를 Yahoo Finance에서 조회합니다. 보고서의 `searches[].dataset`(`Market DB daily` 또는 `Yahoo Finance chart`)에서 출처를 확인합니다.
+- 5분봉은 `SPY`, `QQQ`, KOSPI(`^KS11`), 코스닥(`^KQ11`)만 사용하며 Yahoo Finance에서 조회합니다. 나머지 자료는 일봉을 사용합니다.
+- 한국 종목은 `.KS`·`.KQ` 접미사를 뺀 코드로 DB를 조회합니다.
 
 ## 테스트 실행
 
@@ -149,7 +164,7 @@ OpenAI 모델 세 개는 서로 다른 ID를 지정하고 Chat Completions의 JS
 
 의존성 변경 시 `docker compose up -d --build --no-deps api`로 API 이미지를 갱신합니다. 시작 시 Alembic 0004가 최종 평가 모델 선택을 저장할 JSON 열을 추가합니다. 로컬 실행에서는 `python -m pip install -e '.[test]'` 후 `alembic upgrade head`를 실행합니다.
 
-시장 분석은 미국 S&P 500·QQQ 또는 한국 KOSPI·코스닥 종합지수를 한 보고서에서 비교합니다. 심볼별 가격 판정은 `result.benchmarks`에서 조회합니다. 시장 분석 한 건이 정상 완료되면 **OpenAI 5회, Anthropic 1회**를 호출합니다. 각 모델 호출은 자동 재시도 없이 실행합니다. 분석가 3명과 반론 모델은 요청 안에서 직접 검색어와 웹 출처를 선택합니다. 별도 검색용 키 없이 두 모델 공급자의 내장 검색을 사용하며 도구 사용료가 추가될 수 있습니다. 가격 판정용 정형 시세는 Yahoo Finance에서 조회합니다.
+시장 분석은 미국 SPY·QQQ 또는 한국 KOSPI·코스닥 종합지수를 한 보고서에서 비교합니다. 심볼별 가격 판정은 `result.benchmarks`에서 조회합니다. 시장 분석 한 건이 정상 완료되면 **OpenAI 5회, Anthropic 1회**를 호출합니다. 각 모델 호출은 자동 재시도 없이 실행합니다. 분석가 3명과 반론 모델은 요청 안에서 직접 검색어와 웹 출처를 선택합니다. 별도 검색용 키 없이 두 모델 공급자의 내장 검색을 사용하며 도구 사용료가 추가될 수 있습니다. 가격 자료의 출처는 [시세 DB](#시세-db)를 참고합니다.
 
 `result.searches`에서 검색 목적·실제 검색어와 결과 URL을 확인하고, 채택한 근거 ID로 `result.sources`의 원문과 요약을 조회합니다. [웹 근거 채택 기준](docs/api.md#웹-검색과-근거-조회)을 참고하세요.
 

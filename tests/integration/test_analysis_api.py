@@ -78,9 +78,11 @@ def test_analysis_round_trip(client,
     assert result["summary"]
     if symbol is None:
         assert len(result["model_runs"]) == 6
-        result = {key: value for key, value in result.items() if key in {
-            "market", "symbol", "trading_date", "timezone", "currency", "data_as_of", "workflow_node",
-        }}
+    else:
+        assert [item["period"] for item in result["history"]] == ["1M", "3M", "6M", "9M", "12M"]
+    result = {key: value for key, value in result.items() if key in {
+        "market", "symbol", "trading_date", "timezone", "currency", "data_as_of", "workflow_node", "summary",
+    }}
     assert {key: value for key, value in result.items() if key != "summary"} == {
         "market": market,
         "symbol": symbol,
@@ -250,7 +252,7 @@ def test_startup_marks_interrupted_jobs_and_keeps_completed_results(migrated_dat
     """API를 재시작하면 대기·실행 중인 작업은 중단 실패로 기록되고 기존 완료 결과는 유지된다."""
     # Given
     with TestClient(app) as client:
-        response = client.post("/v1/analyses/stocks/005930", json={"market": "KR"})
+        response = client.post("/v1/analyses/stocks/005930", json={"market": "KR", "as_of": "2025-01-03"})
         assert response.status_code == 202
         completed_id = response.json()["id"]
         repository = app.state.repository

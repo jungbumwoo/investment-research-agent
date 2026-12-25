@@ -9,6 +9,10 @@ services:
       DATABASE_URL: mysql+pymysql://research:research-local@db:3306/research?charset=utf8mb4
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # 호스트에서 실행 중인 시세 DB
+      MARKET_DATABASE_URL: ${MARKET_DATABASE_DOCKER_URL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

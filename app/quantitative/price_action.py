@@ -14,14 +14,23 @@ def direction(change: float, flat: float):
     return "상승" if change > 0 else "하락"
 
 
+# 공급자가 마감 직전 봉을 주지 않는 경우가 있어 끝부분에 한해 이만큼의 누락을 허용한다.
+MAX_MISSING_TAIL = timedelta(minutes=30)
+
+
 def complete_path(benchmark: Benchmark, bars: dict[datetime, float]):
+    """시가부터 마지막 관측 봉까지의 경로. 중간이 비었거나 끝이 30분 넘게 비면 빈 목록이다."""
     points = [(benchmark.opened, benchmark.open)]
     end = benchmark.opened
     while end < benchmark.closed:
         end += timedelta(minutes=5)
         if not bars.get(end) or bars[end] <= 0:
-            return []
+            break
         points.append((end, bars[end]))
+    observed = points[-1][0]
+    later = any(observed < at <= benchmark.closed and price and price > 0 for at, price in bars.items())
+    if later or benchmark.closed - observed > MAX_MISSING_TAIL:
+        return []
     return points
 
 
@@ -53,6 +62,7 @@ def price_action(benchmark: Benchmark, bars: dict[datetime, float],
         if left * right < 0 and strength >= reversal:
             candidates.append((strength, moment, price, left))
     result.missing_reason = None
+    result.observed_until = points[-1][0]
     result.pattern = direction(pct(first[1], last[1]), flat)
     ends = [first, last]
     if candidates:

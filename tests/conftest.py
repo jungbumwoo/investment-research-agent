@@ -4,8 +4,60 @@ from uuid import uuid4
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def no_real_market_database(monkeypatch):
+    """셸에 .env를 불러온 상태에서도 테스트가 실제 시세 DB에 접속하지 않게 한다."""
+    monkeypatch.delenv("MARKET_DATABASE_URL", raising=False)
+
+
 @pytest.fixture
-def migrated_database(tmp_path, monkeypatch):
+def market_db(tmp_path, monkeypatch):
+    """AAPL과 005930의 일봉만 있는 임시 시세 DB. add(시장, 심볼, 날짜들)로 종목을 더 넣는다."""
+    from datetime import UTC, date, datetime, time
+    from zoneinfo import ZoneInfo
+
+    import exchange_calendars as xc
+    from sqlalchemy import create_engine, insert, select
+
+    from app.providers import market_db as db
+
+    url = f"sqlite:///{tmp_path / 'market.db'}"
+    engine = create_engine(url)
+    db.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(insert(db.exchange), [
+            {"id": 1, "code": "KRX"}, {"id": 2, "code": "NASDAQ"}, {"id": 3, "code": "NYSE"},
+        ])
+        connection.execute(insert(db.interval_dim), [{"id": 7, "code": "1d"}])
+
+    def sessions(market, start=date(2023, 10, 2), end=date(2025, 1, 3)):
+        calendar = xc.get_calendar({"US": "XNYS", "KR": "XKRX"}[market])
+        return [day.date() for day in calendar.sessions_in_range(start, end)]
+
+    def add(market, symbol, days=None, close=101, exchange_id=None):
+        with engine.begin() as connection:
+            uid = len(connection.execute(select(db.instrument)).all()) + 1
+            connection.execute(insert(db.instrument), [{
+                "id": uid, "symbol": symbol,
+                "exchange_id": exchange_id or (1 if market == "KR" else 2),
+            }])
+            connection.execute(insert(db.ohlcv[market]), [{
+                "instrument_id": uid, "interval_id": 7,
+                "ts": datetime.combine(day, time(), ZoneInfo("Asia/Seoul")).astimezone(UTC).replace(tzinfo=None),
+                "open": 100, "high": max(102, close), "low": 99, "close": close,
+                "volume": 500, "is_final": 1,
+            } for day in (days or sessions(market))])
+
+    add("US", "AAPL")
+    add("KR", "005930")
+    monkeypatch.setenv("MARKET_DATABASE_URL", url)
+    add.sessions = sessions
+    yield add
+    engine.dispose()
+
+
+@pytest.fixture
+def migrated_database(tmp_path, monkeypatch, market_db):
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine

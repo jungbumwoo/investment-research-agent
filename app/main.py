@@ -10,7 +10,7 @@ from uvicorn.logging import AccessFormatter, DefaultFormatter
 
 from app.api import analyses, market, watchlist
 from app.config import database_url
-from app.jobs.executor import SampleExecutor
+from app.jobs.executor import AnalysisExecutor
 from app.repositories.analysis import ResearchRepository
 from app.web import routes as web
 
@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
         repository = ResearchRepository(sessionmaker(engine))
         await run_in_threadpool(repository.fail_interrupted)
         app.state.repository = repository
-        app.state.executor = SampleExecutor(repository)
+        app.state.executor = AnalysisExecutor(repository)
         yield
     finally:
         await run_in_threadpool(engine.dispose)

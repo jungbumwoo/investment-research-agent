@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from datetime import date as date_type
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -35,9 +36,29 @@ class ReportBase(BaseModel):
     summary: str
 
 
+class Candle(BaseModel):
+    date: date_type
+    open: float
+    high: float
+    low: float
+    close: float = Field(gt=0)
+    volume: int
+
+
+class PeriodCandle(BaseModel):
+    period: str
+    target_date: date_type
+    candle: Candle
+    truncated: bool
+    change_pct: float
+
+
 class StockReport(ReportBase):
     symbol: str
     workflow_node: Literal["stock_analysis"]
+    # 과거에 저장한 보고서에는 일봉이 없다.
+    latest: Candle | None = None
+    history: list[PeriodCandle] = Field(default_factory=list)
 
 
 class MarketReport(ReportBase):

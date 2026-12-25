@@ -5,15 +5,14 @@ from uuid import uuid4
 
 import pytest
 
-from app.jobs.executor import SampleExecutor
-from app.jobs.samples import SAMPLES
+from app.jobs.executor import AnalysisExecutor
 from app.repositories.analysis import ResearchRepository
 
 
 @pytest.mark.parametrize(
     ("result", "exception", "expected_status", "expected_error"),
     [
-        (SAMPLES["US"], None, "succeeded", None),
+        ("report", None, "succeeded", None),
         (None, None, "failed", "analysis_failed"),
         (None, RuntimeError("node failure"), "failed", "analysis_failed"),
     ],
@@ -31,7 +30,7 @@ def test_executor_decides_final_status(
     clock = Mock()
     clock.now.return_value = analysis.created_at.replace(tzinfo=UTC) + timedelta(milliseconds=1250.5)
     monkeypatch.setattr("app.jobs.executor.datetime", clock)
-    executor = SampleExecutor(repository)
+    executor = AnalysisExecutor(repository)
     executor.workflow.invoke = Mock(return_value={"result": result}, side_effect=exception)
     monkeypatch.setattr("app.jobs.executor.perf_counter_ns", Mock(side_effect=[0, 12_345_000]))
     caplog.set_level(logging.INFO, logger="app.jobs.executor")
@@ -56,7 +55,7 @@ def test_unclaimed_analysis_skips_timing(caplog):
     # Given
     repository = Mock(spec=ResearchRepository)
     repository.claim.return_value = None
-    executor = SampleExecutor(repository)
+    executor = AnalysisExecutor(repository)
     executor.workflow.invoke = Mock()
     caplog.set_level(logging.INFO, logger="app.jobs.executor")
 

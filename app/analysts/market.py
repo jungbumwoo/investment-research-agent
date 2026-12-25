@@ -38,10 +38,6 @@ def cite(node, ids, sources, obs, key):
         source = sources.get(uid)
         if source is None or not start <= datetime.fromisoformat(source["observed_at"]) <= end:
             raise MarketError(f"{node}_invalid_source")
-        # 두 기준이 같은 시각에 끝나도 상대수익률의 비교 구간은 다를 수 있다.
-        segment = source["facts"].get("segment")
-        if key != "daily" and segment and segment != key:
-            raise MarketError(f"{node}_invalid_source")
 
 
 def classify(obs: Observation, model):

@@ -37,6 +37,8 @@ class PriceAction(BaseModel):
     multiple_reversals: bool
     segments: list[Segment]
     missing_reason: str | None
+    # 장중 판정에 사용한 마지막 봉의 시각. 과거에 저장한 보고서에는 없다.
+    observed_until: datetime | None = None
     flat_pct: float = 0.1
     reversal_pct: float = 0.3
     rule_version: str = "v1"

@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.domain.analysis import AnalysisDetail, AnalysisKind, AnalysisReport, MarketReport, StockReport
 from app.repositories.analysis import ResearchRepository
-from app.jobs.samples import SAMPLES
+from app.analysts.stock import stock_report
 from app.workflows.market_workflow import run_market
 
 logger = logging.getLogger(__name__)
@@ -30,8 +30,8 @@ def market_analysis(state: AnalysisState) -> dict[str, MarketReport]:
 
 def stock_analysis(state: AnalysisState) -> dict[str, StockReport]:
     analysis = state["analysis"]
-    logger.info("analysis_id=%s kind=stock market=%s using fixed sample", analysis.id, analysis.market)
-    return {"result": SAMPLES[analysis.market].model_copy()}
+    logger.info("analysis_id=%s kind=stock market=%s symbol=%s", analysis.id, analysis.market, analysis.symbol)
+    return {"result": stock_report(analysis.market, analysis.symbol, analysis.as_of)}
 
 
 def analysis_kind(state: AnalysisState) -> AnalysisKind:
