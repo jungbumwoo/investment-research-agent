@@ -427,3 +427,46 @@ def test_native_search_report(client, monkeypatch):
     assert source["key"] == article
     assert source["facts"]["summary"] == "발표 직후 변동성 증가"
     assert uid in next(v["evidence"] for v in report["evaluation"]["verdicts"] if v["target"] == "macro")
+
+
+def test_sector_momentum_selection(client, monkeypatch):
+    """3M·6M·9M·12M 수익률이 모두 양수인 섹터만 선별한다. 1M 하락과 짧은 이력을 구분한다."""
+    # Given
+    original = httpx.get
+    day = 86400
+
+    def trend(url, *, params, **kwargs):
+        response = original(url, params=params, **kwargs)
+        symbol = url.rsplit("/", 1)[1]
+        if symbol not in ("XLF", "XLE", "XLV", "XLY") or params["interval"] != "1d":
+            return response
+        data = response.json()
+        result = data["chart"]["result"][0]
+        closes = result["indicators"]["quote"][0]["close"]
+        end = params["period2"]
+        for i, at in enumerate(result["timestamp"]):
+            age = (end - at) // day
+            if symbol == "XLF" and age > 20:  # 모든 기간 상승
+                closes[i] = 90
+            elif symbol == "XLE" and age > 20:  # 3M만 하락
+                closes[i] = 110 if 80 < age < 100 else 90
+            elif symbol == "XLV" and age > 20:  # 1M만 하락
+                closes[i] = 110 if age < 40 else 90
+            elif symbol == "XLY" and age > 20:
+                closes[i] = 90 if age < 200 else None  # 9M 이전 이력 없음
+        return httpx.Response(200, request=response.request, json=data)
+
+    monkeypatch.setattr(httpx, "get", trend)
+
+    # When
+    detail = submit(client, "US")
+
+    # Then
+    assert detail["status"] == "succeeded", detail["error"]
+    findings = detail["result"]["findings"]
+    assert findings["momentum_sectors"] == ["XLF", "XLV"]
+    returns = {row["sector"]: row["returns_pct"] for row in findings["inputs"]["prices"]}
+    assert returns["XLV"]["1M"] < 0 < returns["XLV"]["3M"]
+    assert returns["XLY"]["6M"] > 0 and returns["XLY"]["9M"] is None
+    page = client.get(f"/analyses/{detail['id']}").text
+    assert "모두 양수인 섹터: <strong>XLF, XLV</strong>" in page

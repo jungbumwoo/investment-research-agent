@@ -12,7 +12,7 @@ from app.domain.analysis import Market, MarketReport
 from app.domain.market import Commentary, MarketFindings, MarketInputs
 from app.domain.research import ModelRun
 from app.llm.market import configuration, route
-from app.providers.market_data import MarketError, Observation, ZONES, observe, trading_day
+from app.providers.market_data import MarketError, Observation, ZONES, observe, positive_momentum, trading_day
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +113,7 @@ def assess(state: MarketState):
         inputs=MarketInputs(prices=prices, macro=hypotheses["macro"].observation,
                             news=hypotheses["sentiment"].observation, source_ids=source_ids),
         **{key: Commentary(summary=h.summary, source_id=source_ids[key]) for key, h in hypotheses.items()},
+        momentum_sectors=[price.sector for price in prices if positive_momentum(price)],
     )
     runs = [state["price_run"], *(state[key].run for key in ANALYSTS), counter.run, run]
     return {"result": MarketReport(

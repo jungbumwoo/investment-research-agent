@@ -93,3 +93,14 @@ def test_stale_database_does_not_mark_long_history_as_truncated(market_db):
 ])
 def test_trading_date_from_utc_bar_start(ts):
     assert trading_date(ts) == date(2026, 12, 24)
+
+
+def test_daily_reads_earlier_periods_from_database(market_db, monkeypatch):
+    """기간 수익률용 과거 일봉은 순서와 관계없이 DB에서 함께 읽는다."""
+    market_db("US", "XLK")
+    monkeypatch.setattr(market_data, "chart", lambda *args: pytest.fail("Yahoo called"))
+
+    record, rows = daily(Evidence("sector"), "US", "XLK", DAY, [date(2024, 12, 3), date(2024, 1, 3)])
+
+    assert record.dataset == "Market DB daily"
+    assert len(rows) == 23 and all(rows)

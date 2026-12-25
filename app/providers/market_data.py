@@ -1,4 +1,5 @@
 import logging
+from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -37,6 +38,16 @@ SECTORS = {
     "US": ("XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC"),
     "KR": ("091160.KS", "091170.KS", "091180.KS", "117680.KS", "117700.KS", "117460.KS"),
 }
+
+
+PERIODS = (1, 3, 6, 9, 12)
+# 이 기간의 수익률이 모두 양수인 섹터를 선별한다.
+MOMENTUM_PERIODS = (3, 6, 9, 12)
+
+
+def months_before(day: date, months: int) -> date:
+    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
 def session(market: Market, day: date):
@@ -115,7 +126,7 @@ def chart(book: Evidence, symbol: str, interval: str, start: datetime, end: date
 def db_daily(book, market, symbol, dates, start, end):
     """필요한 거래일이 DB에 모두 있을 때만 사용한다. 한 시계열에 두 공급자를 섞지 않는다."""
     try:
-        bars = market_db.daily_bars(market, symbol, dates[0], dates[-1])
+        bars = market_db.daily_bars(market, symbol, min(dates), dates[-1])
     except market_db.MarketDatabaseUnavailable as exc:
         logger.warning("symbol=%s market database unavailable reason=%s; using Yahoo", symbol, exc)
         return None
@@ -126,11 +137,14 @@ def db_daily(book, market, symbol, dates, start, end):
     return record, [bars[day].model_dump(exclude={"date"}) for day in dates]
 
 
-def daily(book, market, symbol, day):
+def daily(book, market, symbol, day, earlier=()):
+    """day까지 21거래일의 일봉을 돌려준다. earlier 거래일의 일봉은 그 앞에 붙인다."""
     opened, closed = session(market, day)
     calendar = xc.get_calendar(CALENDARS[market])
-    dates = [d.date() for d in calendar.sessions_window(day, -21)]
+    dates = [*earlier, *(d.date() for d in calendar.sessions_window(day, -21))]
     start = opened.replace(hour=0, minute=0) - timedelta(days=60)
+    if earlier:
+        start = min(start, session(market, min(earlier))[0] - timedelta(days=14))
     found = db_daily(book, market, symbol, dates, start, closed)
     if found:
         return found
@@ -209,8 +223,12 @@ def observe_benchmark(book, market, symbol, day, opened, closed) -> BenchmarkRep
 
 def sector_data(book: Evidence, obs: Observation):
     prices = []
+    calendar = xc.get_calendar(CALENDARS[obs.market])
+    targets = [calendar.date_to_session(months_before(obs.closed.date(), months), direction="previous").date()
+               for months in PERIODS]
     for symbol in SECTORS[obs.market]:
-        record, rows = daily(book, obs.market, symbol, obs.closed.date())
+        record, rows = daily(book, obs.market, symbol, obs.closed.date(), targets)
+        earlier, rows = rows[:len(targets)], rows[len(targets):]
         if not all(rows):
             record.error = record.error or "incomplete_history"
             continue
@@ -220,17 +238,27 @@ def sector_data(book: Evidence, obs: Observation):
             key: round(daily_return - b.price_action.daily_pct, 8)
             for key, b in obs.benchmarks.items()
         }
-        price = SectorPrices(sector=symbol, close_20d_ago=closes[-21],
-                             close_5d_ago=closes[-6], close=closes[-1], relative_daily_pp=relative)
+        returns = {
+            f"{months}M": pct(row["close"], closes[-1]) if row else None
+            for months, row in zip(PERIODS, earlier)
+        }
+        price = SectorPrices(sector=symbol, close_20d_ago=closes[-21], close_5d_ago=closes[-6],
+                             close=closes[-1], relative_daily_pp=relative, returns_pct=returns)
         prices.append(price)
         facts = price.model_dump(mode="json")
         facts["return_5d_pct"] = pct(closes[-6], closes[-1])
         facts["return_20d_pct"] = pct(closes[-21], closes[-1])
         facts["daily_return_pct"] = daily_return
+        facts["momentum_all_positive"] = positive_momentum(price)
         book.add(record, f"{symbol}/1d/{obs.closed.date()}", obs.closed, facts)
     if not prices:
         raise MarketError("sector_missing_prices")
     return prices
+
+
+def positive_momentum(price: SectorPrices) -> bool:
+    """이력이 모자라 계산하지 못한 기간이 있으면 선별하지 않는다."""
+    return all((price.returns_pct.get(f"{months}M") or 0) > 0 for months in MOMENTUM_PERIODS)
 
 
 def sentiment_data(book: Evidence, obs: Observation):

@@ -18,6 +18,7 @@
   <a href="#benchmarks">가격 흐름</a>
   {% for key, _ in hypotheses %}<a href="#hypothesis-{{ key }}">{{ analyst_labels.get(key, key) }}</a>{% endfor %}
   <a href="#sector-prices">섹터 가격</a>
+  {% if result.findings.inputs.prices | selectattr("returns_pct") | list %}<a href="#momentum">섹터 모멘텀</a>{% endif %}
   <a href="#sources">출처 ({{ sources | length }})</a>
   <a href="#searches">검색 기록 ({{ result.searches | length }})</a>
   <a href="#runs">모델 실행</a>
@@ -108,6 +109,24 @@
   </table>
   </div>
 </section>
+
+{% set momentum = result.findings.inputs.prices | selectattr("returns_pct") | list %}
+{% if momentum %}
+<section id="momentum">
+  <h2>섹터 모멘텀</h2>
+  <p>3M·6M·9M·12M 수익률이 모두 양수인 섹터: <strong>{{ result.findings.momentum_sectors | join(", ") or "없음" }}</strong></p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>섹터</th><th>1M</th><th>3M</th><th>6M</th><th>9M</th><th>12M</th></tr></thead>
+    <tbody>
+    {% for row in momentum %}
+      <tr><td>{{ row.sector }}</td>{% for period in ("1M", "3M", "6M", "9M", "12M") %}<td>{{ row.returns_pct.get(period) | pct }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
 
 <section id="sources">
   <h2>출처</h2>

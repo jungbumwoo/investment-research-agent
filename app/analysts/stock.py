@@ -1,23 +1,18 @@
 """DB 일봉으로 종목 보고서를 만든다. 모델을 호출하지 않는다."""
 
-from calendar import monthrange
 from datetime import date, timedelta
 
 import exchange_calendars as xc
 
 from app.domain.analysis import Candle, Market, PeriodCandle, StockReport
 from app.providers import market_db
-from app.providers.market_data import CALENDARS, ZONES, MarketError, session, trading_day
+from app.providers.market_data import (
+    CALENDARS, PERIODS, ZONES, MarketError, months_before, session, trading_day,
+)
 from app.quantitative.price_action import pct
 
-PERIODS = (1, 3, 6, 9, 12)
 # 시세 적재가 기준일보다 1년까지 밀려도 마지막 일봉의 12개월 전을 조회할 수 있는 범위
 LOOKBACK = timedelta(days=800)
-
-
-def months_before(day: date, months: int) -> date:
-    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
-    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
 def stock_bars(market: Market, symbol: str, as_of: date | None) -> dict[date, Candle]:

@@ -11,6 +11,8 @@ class SectorPrices(BaseModel):
     close_5d_ago: float = Field(gt=0)
     close: float = Field(gt=0)
     relative_daily_pp: dict[str, float] = Field(default_factory=dict)
+    # 1M~12M 전 종가 대비 수익률. 이력이 없는 기간은 None이고 과거 보고서에는 항목이 없다.
+    returns_pct: dict[str, float | None] = Field(default_factory=dict)
 
 
 class MarketInputs(BaseModel):
@@ -31,3 +33,5 @@ class MarketFindings(BaseModel):
     sector: Commentary
     macro: Commentary
     sentiment: Commentary
+    # 3M, 6M, 9M, 12M 수익률이 모두 양수인 섹터
+    momentum_sectors: list[str] = Field(default_factory=list)
