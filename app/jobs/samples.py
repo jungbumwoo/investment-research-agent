@@ -1,9 +1,10 @@
 from datetime import date, datetime
 
-from app.domain.analysis import Market, SampleReport
+from app.domain.analysis import Market, StockReport
 
-SAMPLES: dict[Market, SampleReport] = {
-    "US": SampleReport(
+SAMPLES: dict[Market, StockReport] = {
+    "US": StockReport(
+        workflow_node="stock_analysis",
         market="US",
         symbol="AAPL",
         trading_date=date(2025, 1, 3),
@@ -12,7 +13,8 @@ SAMPLES: dict[Market, SampleReport] = {
         data_as_of=datetime.fromisoformat("2025-01-03T16:00:00-05:00"),
         summary="미국 시장 기준일의 고정 샘플 보고서입니다.",
     ),
-    "KR": SampleReport(
+    "KR": StockReport(
+        workflow_node="stock_analysis",
         market="KR",
         symbol="005930",
         trading_date=date(2025, 1, 3),

@@ -16,17 +16,16 @@ def submit_analysis(
     kind: AnalysisKind,
     symbol: str | None = None,
 ) -> AnalysisSubmission:
-    sample = SAMPLES[body.market]
-    if symbol is not None and symbol != sample.symbol:
+    if symbol is not None and symbol != SAMPLES[body.market].symbol:
         raise HTTPException(422, "Unknown symbol for the selected market")
 
     if kind == "market":
         try:
             day = trading_day(body.market, body.as_of)
         except ValueError:
-            raise HTTPException(422, "No sample is available on or before as_of") from None
+            raise HTTPException(422, "No completed session on or before as_of") from None
     else:
-        day = sample.trading_date
+        day = SAMPLES[body.market].trading_date
         if body.as_of and body.as_of < day:
             raise HTTPException(422, "No sample is available on or before as_of")
 

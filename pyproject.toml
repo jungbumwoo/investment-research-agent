@@ -9,17 +9,22 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14,<2",
     "fastapi>=0.115,<1",
-    "langchain-core>=1,<2",
-    "langchain-openai>=1,<2",
+    "exchange-calendars>=4.13,<5",
+    "httpx>=0.28,<1",
     "langgraph>=1,<2",
     "pydantic>=2.10,<3",
     "pymysql[rsa]>=1.1,<2",
+    "pyyaml>=6.0,<7",
     "sqlalchemy>=2,<3",
+    "tzdata>=2025.1",
     "uvicorn>=0.34,<1",
 ]
 
 [project.optional-dependencies]
-test = ["httpx>=0.28,<1", "pytest>=8,<10"]
+test = ["pytest>=8,<10"]
+
+[tool.setuptools.package-data]
+app = ["settings.yaml"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

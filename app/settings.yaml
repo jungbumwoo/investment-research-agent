@@ -1,0 +1,6 @@
+database_url: mysql+pymysql://research:research-local@127.0.0.1:13306/research?charset=utf8mb4
+models:
+  low: gpt-6-luna
+  medium: gpt-6.1-terra
+  high: gpt-6.2-sol
+  counter: claude-sonnet-5-6

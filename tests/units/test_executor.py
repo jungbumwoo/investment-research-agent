@@ -14,8 +14,8 @@ from app.repositories.analysis import ResearchRepository
     ("result", "exception", "expected_status", "expected_error"),
     [
         (SAMPLES["US"], None, "succeeded", None),
-        (None, None, "failed", "sample_analysis_failed"),
-        (None, RuntimeError("node failure"), "failed", "sample_analysis_failed"),
+        (None, None, "failed", "analysis_failed"),
+        (None, RuntimeError("node failure"), "failed", "analysis_failed"),
     ],
     ids=["report", "missing-report", "node-exception"],
 )

@@ -10,7 +10,7 @@ from app.domain.analysis import (
     AnalysisDetail,
     AnalysisKind,
     Market,
-    SampleReport,
+    AnalysisReport,
     WatchlistItem,
 )
 
@@ -37,6 +37,7 @@ class AnalysisRow(Base):
     )
     status: Mapped[str] = mapped_column(String(10))
     verification_status: Mapped[str] = mapped_column(String(12))
+    execution_metadata: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     error: Mapped[str | None] = mapped_column(String(255))
 
@@ -90,7 +91,6 @@ class ResearchRepository:
             return AnalysisDetail.model_validate(row, from_attributes=True)
 
     def latest_market(self, market: Market) -> AnalysisDetail | None:
-        # 1단계 보고서에는 순위가 없으므로 두 조회 API 모두 완전한 시장 보고서만 선택한다.
         query = (
             select(AnalysisRow)
             .where(
@@ -98,7 +98,6 @@ class ResearchRepository:
                 AnalysisRow.kind == "market",
                 AnalysisRow.status == "succeeded",
                 AnalysisRow.verification_status != "failed",
-                AnalysisRow.result["findings"]["rankings"].as_string().is_not(None),
             )
             .order_by(AnalysisRow.as_of.desc(), AnalysisRow.completed_at.desc(), AnalysisRow.id.desc())
             .limit(1)
@@ -107,12 +106,24 @@ class ResearchRepository:
             row = session.scalar(query)
             return AnalysisDetail.model_validate(row, from_attributes=True) if row else None
 
+    def reserve_evaluation(self, analysis_id: UUID, choose) -> dict:
+        """실행 중인 분석의 평가 모델을 한 번 선택하고 호출 전에 커밋한다."""
+        with self.sessions.begin() as session:
+            row = session.scalar(select(AnalysisRow).where(
+                AnalysisRow.id == str(analysis_id), AnalysisRow.status == "running"
+            ).with_for_update())
+            if row is None:
+                raise ValueError("Analysis is no longer running")
+            if row.execution_metadata is None:
+                row.execution_metadata = choose()
+            return row.execution_metadata
+
     def finish(
         self,
         analysis_id: UUID,
         *,
         status: Literal["succeeded", "failed"],
-        result: SampleReport | None,
+        result: AnalysisReport | None,
         error: str | None,
     ) -> None:
         with self.sessions.begin() as session:

@@ -1,9 +1,10 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.domain.research import BenchmarkReport, Counter, Evaluation, Hypothesis, ModelRun, Search, Source
 from app.domain.market import Market, MarketFindings
 
 AnalysisKind = Literal["market", "stock"]
@@ -25,19 +26,36 @@ class WatchlistItem(BaseModel):
     symbol: str
 
 
-class SampleReport(BaseModel):
+class ReportBase(BaseModel):
     market: Market
-    symbol: str | None
     trading_date: date
     timezone: str
     currency: Literal["USD", "KRW"]
     data_as_of: datetime
     summary: str
-    workflow_node: Literal["market_analysis", "stock_analysis"] | None = None
 
 
-class MarketReport(SampleReport):
+class StockReport(ReportBase):
+    symbol: str
+    workflow_node: Literal["stock_analysis"]
+
+
+class MarketReport(ReportBase):
+    symbol: None
+    workflow_node: Literal["market_analysis"]
     findings: MarketFindings
+    benchmarks: dict[str, BenchmarkReport]
+    hypotheses: dict[str, Hypothesis]
+    counterarguments: list[Counter]
+    evaluation: Evaluation
+    searches: list[Search]
+    sources: dict[str, Source]
+    model_runs: list[ModelRun]
+    routing_version: str
+    call_counts: dict[str, int]
+
+
+AnalysisReport = Annotated[MarketReport | StockReport, Field(discriminator="workflow_node")]
 
 
 class AnalysisDetail(BaseModel):
@@ -49,5 +67,5 @@ class AnalysisDetail(BaseModel):
     created_at: datetime = Field(exclude=True)
     status: AnalysisStatus
     verification_status: VerificationStatus
-    result: MarketReport | SampleReport | None
+    result: AnalysisReport | None
     error: str | None

@@ -9,9 +9,10 @@ Market = Literal["US", "KR"]
 
 class SectorPrices(BaseModel):
     sector: str
-    close_20d_ago: int = Field(gt=0)
-    close_5d_ago: int = Field(gt=0)
-    close: int = Field(gt=0)
+    close_20d_ago: float = Field(gt=0)
+    close_5d_ago: float = Field(gt=0)
+    close: float = Field(gt=0)
+    relative_daily_pp: dict[str, float] = Field(default_factory=dict)
 
 
 class MarketInputs(BaseModel):
@@ -27,6 +28,7 @@ class SectorRank(BaseModel):
     return_5d_pct: float
     return_20d_pct: float
     score: float
+    relative_daily_pp: dict[str, float]
 
 
 class Commentary(BaseModel):

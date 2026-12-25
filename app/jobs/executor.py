@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from time import perf_counter_ns
 from uuid import UUID
 
-from app.analysts.market import AnalystError
+from app.providers.market_data import MarketError
 from app.repositories.analysis import ResearchRepository
 from app.workflows.analysis_workflow import build_analysis_workflow
 
@@ -29,7 +29,7 @@ class SampleExecutor:
         started_ns = perf_counter_ns()
         try:
             # LangGraph가 저장된 kind에 따라 시장 또는 종목 노드를 실행한다.
-            result = self.workflow.invoke({"analysis": analysis})["result"]
+            result = self.workflow.invoke({"analysis": analysis, "repository": self.repository})["result"]
             if result is None:
                 raise ValueError("Analysis workflow returned no report")
         except Exception as exc:
@@ -37,7 +37,7 @@ class SampleExecutor:
             logger.exception(TIMING_LOG, analysis_id, "failed", queue_lag_ms, workflow_duration_ms)
             self.repository.finish(
                 analysis_id, status="failed", result=None,
-                error=str(exc) if isinstance(exc, AnalystError) else "sample_analysis_failed",
+                error=str(exc) if isinstance(exc, MarketError) else "analysis_failed",
             )
             return
 

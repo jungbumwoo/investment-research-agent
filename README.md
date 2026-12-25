@@ -1,14 +1,55 @@
 # investment-research-agent
 
-## 1단계 실행
+## 실행
 
-프로젝트 루트에서 처음 실행할 때 이미지를 빌드하고 컨테이너를 생성합니다.
+프로젝트 루트에서 아래 명령으로 API 키를 저장할 파일을 준비합니다. 기존 `.env`가 있으면 [예시 파일](.env.example)과 비교해 빠진 항목만 추가합니다. 두 API 키는 `.env`에 입력합니다. 모델 ID와 로컬 DB 주소는 [app/settings.yaml](app/settings.yaml)에서 관리합니다.
 
 ```sh
-docker compose up --build -d
+cp -n .env.example .env
 ```
 
-기존 환경에서 MySQL이 실행 중이라면 `docker compose up -d --no-deps api`로 API에 소스 마운트를 한 번 적용합니다. 이때 API 컨테이너가 교체됩니다.
+### Docker로 전체 실행
+
+처음 실행할 때 MySQL과 API를 함께 시작합니다. Compose는 루트의 `.env`를 자동으로 읽습니다.
+
+```sh
+docker compose up -d --build
+```
+
+### Docker에서 API만 다시 빌드하고 실행
+
+MySQL(`db`)이 실행 중이고 진행 중인 분석이 끝났을 때 다음 명령을 사용합니다. `--no-deps`는 재빌드와 실행 대상을 `api`로 제한합니다.
+
+```sh
+docker compose up -d --build --no-deps api
+docker compose logs -f api
+```
+
+모델 ID를 변경하면 다음 시장 분석 요청부터 적용됩니다. `.env`의 API 키를 변경하면 `docker compose up -d --no-deps --force-recreate api`로 API 컨테이너에 새 설정을 적용합니다.
+
+### 로컬에서 FastAPI 실행
+
+Python 3.12 이상과 Docker Compose를 사용합니다. MySQL만 Docker로 실행하고 FastAPI와 Alembic은 로컬 가상환경에서 실행합니다. 동일한 DB를 사용하는 API가 두 개 뜨지 않도록 기존 분석이 완료된 후 Docker의 API를 중지합니다.
+
+```sh
+docker compose stop api
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait db
+
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[test]'
+
+unset DATABASE_URL
+set -a
+source .env
+set +a
+alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+[로컬 Compose 설정](docker-compose.local.yml)은 MySQL을 `127.0.0.1:13306`에 연결합니다. Docker의 API는 내부 주소 `db:3306`을 사용하고 로컬 API와 Alembic은 `app/settings.yaml`의 `database_url`을 사용합니다. 포트가 겹치면 `docker-compose.local.yml`의 호스트 포트와 `app/settings.yaml`의 `database_url` 포트를 함께 변경한 후 위 DB 시작 명령을 다시 실행합니다. 기존 MySQL 볼륨을 이어서 사용하며 포트 설정이 바뀌면 DB 컨테이너가 재생성될 수 있습니다.
+
+새 터미널에서는 `source .venv/bin/activate`부터 실행합니다. 의존성 설치는 처음이나 의존성이 변경됐을 때 필요합니다. `.env`에는 셸에서 읽을 수 있는 `KEY=value` 형식을 사용하고 특수문자가 들어간 키는 작은따옴표로 감쌉니다. 로컬 API를 종료하려면 `Ctrl+C`를 누르고, Docker 실행으로 돌아갈 때는 `docker compose up -d --build`를 사용합니다.
 
 ### 기존 컨테이너 재사용
 
@@ -40,9 +81,9 @@ curl "http://localhost:8000/v1/analyses/$ANALYSIS_ID"
 curl http://localhost:8000/v1/watchlist
 ```
 
-실행 중에는 `queued` 또는 `running`으로 조회되며, 완료 후에는 `succeeded`와 샘플 보고서를 반환합니다.
+실행 중에는 `queued` 또는 `running`으로 조회되며, 완료 후에는 `succeeded`와 분석 보고서를 반환합니다. 종목 분석은 기존 고정 자료를 사용합니다.
 
-완료 결과의 `workflow_node`는 `market_analysis` 또는 `stock_analysis`입니다. 노드 실행에 실패하면 `error`가 `sample_analysis_failed`로 표시됩니다. API 시작 시 남아 있는 `queued` 및 `running` 작업은 `failed`와 `analysis_interrupted`로 기록되며, 분석이 필요하면 다시 제출할 수 있습니다.
+완료 결과의 `workflow_node`는 `market_analysis` 또는 `stock_analysis`입니다. 노드 실행에 실패하면 `error`가 `analysis_failed`로 표시됩니다. API 시작 시 남아 있는 `queued` 및 `running` 작업은 `failed`와 `analysis_interrupted`로 기록되며, 분석이 필요하면 다시 제출할 수 있습니다.
 
 고정 종목 샘플은 미국 AAPL과 한국 005930입니다. 두 샘플의 거래일은 2025-01-03이며, `as_of`를 생략하면 이 거래일을 사용합니다. 그보다 이른 날짜를 요청하면 `422`를 반환합니다.
 
@@ -66,30 +107,32 @@ python -m pip install -e '.[test]'
 
 단위 테스트는 시장·종목 분석 노드를 직접 호출합니다. 통합 테스트는 FastAPI의 `TestClient`와 테스트마다 새로 마이그레이션한 임시 SQLite DB를 사용하므로 Docker 없이 실행할 수 있습니다. 공통 fixture는 [tests/conftest.py](tests/conftest.py)에 있습니다.
 
-## 2A 시장 분석
+## 시장 분석
 
-LangChain 의존성이 추가되어 최초 적용 시 `docker compose up -d --build`로 이미지를 갱신합니다. 기본값 `LLM_PROVIDER=fixed`는 키 없이 가상 자료와 노드별 고정 응답을 사용합니다.
+[.env.example](.env.example)을 참고해 루트 `.env`에 `OPENAI_API_KEY`와 `ANTHROPIC_API_KEY`를 입력합니다. Docker와 로컬 API는 [app/settings.yaml](app/settings.yaml)의 모델 ID를 함께 사용합니다.
+
+| YAML 설정 | 용도 |
+| --- | --- |
+| `models.low` | 가격 판정용 OpenAI 모델 |
+| `models.medium` | 세 분석가와 최종 평가용 OpenAI 모델. Responses API의 웹 검색 지원이 필요합니다. |
+| `models.high` | 최종 평가용 고성능 OpenAI 모델 |
+| `models.counter` | 반론 전용 Claude 모델. 조직에서 웹 검색을 활성화하고 웹 검색을 지원하는 모델을 사용합니다. |
+
+OpenAI 모델 세 개는 서로 다른 ID를 지정하고 Chat Completions의 JSON 객체 출력을 지원하는 모델을 사용합니다.
+
+의존성 변경 시 `docker compose up -d --build --no-deps api`로 API 이미지를 갱신합니다. 시작 시 Alembic 0004가 최종 평가 모델 선택을 저장할 JSON 열을 추가합니다. 로컬 실행에서는 `python -m pip install -e '.[test]'` 후 `alembic upgrade head`를 실행합니다.
+
+시장 분석은 미국 S&P 500·QQQ 또는 한국 KOSPI·코스닥 종합지수를 한 보고서에서 비교합니다. 심볼별 가격 판정은 `result.benchmarks`에서 조회합니다. 시장 분석 한 건이 정상 완료되면 **OpenAI 5회, Anthropic 1회**를 호출합니다. 각 모델 호출은 자동 재시도 없이 실행합니다. 분석가 3명과 반론 모델은 요청 안에서 직접 검색어와 웹 출처를 선택합니다. 별도 검색용 키 없이 두 모델 공급자의 내장 검색을 사용하며 도구 사용료가 추가될 수 있습니다. 가격·순위 계산용 정형 시세는 Yahoo Finance에서 조회합니다.
+
+`result.searches`에서 검색 목적·실제 검색어와 결과 URL을 확인하고, 채택한 근거 ID로 `result.sources`의 원문과 요약을 조회합니다. [웹 근거 채택 기준](docs/api.md#웹-검색과-근거-조회)을 참고하세요.
+
+ 다음 명령으로 분석을 제출하고 진행 상태를 확인합니다.
 
 ```sh
-curl -X POST http://localhost:8000/v1/analyses/market \
-  -H 'Content-Type: application/json' -d '{"market":"US"}'
-# 제출 응답의 id로 succeeded 상태를 확인한 뒤 조회합니다.
+curl -X POST http://localhost:8000/v1/analyses/market -H 'Content-Type: application/json' -d '{"market":"US"}'
+curl "http://localhost:8000/v1/analyses/$ANALYSIS_ID"
 curl 'http://localhost:8000/v1/market/latest?market=US'
 curl 'http://localhost:8000/v1/sectors/rankings?market=US'
 ```
 
-MySQL 통합 테스트는 임시 스키마 생성·삭제 권한이 있는 테스트 전용 접속 URL을 `TEST_MYSQL_URL`에 설정하고 `python -m pytest tests/integration`으로 실행합니다. HTTP 테스트는 기본 고정 모델로 실행 중인 별도 Compose 환경에 미국·한국 분석을 한 건씩 생성합니다.
-
-```sh
-TEST_API_URL=http://localhost:8000 python -m pytest tests/e2e
-```
-
-### OpenAI 실호출 검증
-
-가상환경에 `OPENAI_API_KEY`를 환경변수로 주입한 뒤 아래 명령을 한 번 실행합니다. 미국 샘플 한 건에 `gpt-4.1-mini`를 노드별 1회씩 최대 3회 호출합니다. 재시도는 0회이며 별도 비용·출력 토큰 한도를 두지 않습니다.
-
-```sh
-RUN_LIVE_MARKET=1 python -m pytest tests/live
-```
-
-API에서도 실호출하려면 Compose가 읽는 환경에 `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4.1-mini`, `OPENAI_API_KEY`를 설정하고 `docker compose up -d api`를 실행합니다. 이 설정에서는 시장 분석 제출마다 세 노드에서 과금이 발생할 수 있습니다.
+단위·통합 테스트는 외부 HTTP 전송만 테스트에서 대체합니다. MySQL 검증은 임시 스키마 생성·삭제 권한이 있는 테스트 전용 `TEST_MYSQL_URL`을 설정합니다. 실호출 검증은 `RUN_LIVE_MARKET=1`을 명시한 경우에만 실행합니다. `tests/live`는 미국 1건, `tests/e2e`는 `TEST_API_URL`의 실행 중인 API에 미국·한국 각 1건을 제출합니다. 테스트별로 비용이 발생합니다.

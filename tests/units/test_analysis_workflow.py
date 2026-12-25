@@ -8,6 +8,7 @@ from app.jobs.samples import SAMPLES
 from app.workflows.analysis_workflow import market_analysis, stock_analysis
 
 
+@pytest.mark.usefixtures("market_http")
 @pytest.mark.parametrize(
     ("node", "kind", "market", "symbol", "expected_node"),
     [

@@ -12,6 +12,8 @@ from app.main import app
 from app.repositories.analysis import AnalysisRow, WatchlistRow
 from app.workflows import analysis_workflow
 
+pytestmark = pytest.mark.usefixtures("market_http")
+
 
 def test_claim_uses_database_creation_time(client):
     """선점하면 DB 생성 시각을 가진 AnalysisDetail을 반환하고 조회 API는 내부 시각을 제외한다."""
@@ -53,7 +55,7 @@ def test_analysis_round_trip(client,
                              data_as_of):
     """시장·종목 분석을 제출하고 ID로 조회하면 요청에 맞는 노드와 시장별 데이터가 반환된다."""
     # Given
-    body = {"market": market}
+    body = {"market": market, "as_of": "2025-01-03"}
 
     # When
     submitted = client.post(f"/v1/analyses/{path}", json=body)
@@ -75,7 +77,11 @@ def test_analysis_round_trip(client,
     result = detail["result"]
     assert result["summary"]
     if symbol is None:
-        assert result.pop("findings")["rankings"]
+        assert result["findings"]["rankings"]
+        assert len(result["model_runs"]) == 6
+        result = {key: value for key, value in result.items() if key in {
+            "market", "symbol", "trading_date", "timezone", "currency", "data_as_of", "workflow_node",
+        }}
     assert {key: value for key, value in result.items() if key != "summary"} == {
         "market": market,
         "symbol": symbol,
@@ -115,7 +121,7 @@ def test_symbol_must_match_market(client):
 
 
 def test_explicit_as_of(client):
-    """거래일 이후를 기준일로 지정하면 요청한 기준일과 샘플 거래일이 구분되어 조회된다."""
+    """거래일 이후를 기준일로 지정하면 요청한 기준일과 거래일이 구분되어 조회된다."""
     # Given
     body = {"market": "KR", "as_of": "2025-01-05"}
 
@@ -129,10 +135,10 @@ def test_explicit_as_of(client):
     assert detail["result"]["trading_date"] == "2025-01-03"
 
 
-def test_as_of_before_first_sample(client):
-    """첫 샘플 거래일보다 이른 기준일로 시장 분석을 요청하면 422를 반환한다."""
+def test_as_of_before_calendar(client):
+    """거래소 달력 범위보다 이른 기준일로 시장 분석을 요청하면 422를 반환한다."""
     # Given
-    body = {"market": "KR", "as_of": "2025-01-02"}
+    body = {"market": "KR", "as_of": "1900-01-02"}
 
     # When
     response = client.post("/v1/analyses/market", json=body)
@@ -203,7 +209,7 @@ def test_node_failure_is_persisted(migrated_database, monkeypatch, failure):
     # Then
     assert response.status_code == 202
     assert detail["status"] == "failed"
-    assert detail["error"] == "sample_analysis_failed"
+    assert detail["error"] == "analysis_failed"
     assert detail["result"] is None
 
 
@@ -241,7 +247,7 @@ def test_requests_can_continue_while_analysis_is_running(migrated_database, monk
     assert detail["status"] == "succeeded"
 
 
-def test_startup_marks_interrupted_jobs_and_keeps_legacy_results(migrated_database):
+def test_startup_marks_interrupted_jobs_and_keeps_completed_results(migrated_database):
     """API를 재시작하면 대기·실행 중인 작업은 중단 실패로 기록되고 기존 완료 결과는 유지된다."""
     # Given
     with TestClient(app) as client:
@@ -252,11 +258,6 @@ def test_startup_marks_interrupted_jobs_and_keeps_legacy_results(migrated_databa
         queued_id = repository.create("market", "US", None, date(2025, 1, 3))
         running_id = repository.create("stock", "KR", "005930", date(2025, 1, 3))
         assert repository.claim(running_id).status == "running"
-        with repository.sessions.begin() as session:
-            completed = session.get(AnalysisRow, completed_id)
-            completed.result = {
-                key: value for key, value in completed.result.items() if key != "workflow_node"
-            }
 
     # When
     with TestClient(app) as client:
@@ -264,13 +265,13 @@ def test_startup_marks_interrupted_jobs_and_keeps_legacy_results(migrated_databa
             client.get(f"/v1/analyses/{analysis_id}").json()
             for analysis_id in (queued_id, running_id)
         ]
-        legacy = client.get(f"/v1/analyses/{completed_id}").json()
+        completed = client.get(f"/v1/analyses/{completed_id}").json()
 
     # Then
     for detail in interrupted:
         assert detail["status"] == "failed"
         assert detail["error"] == "analysis_interrupted"
         assert detail["result"] is None
-    assert legacy["status"] == "succeeded"
-    assert legacy["result"]["symbol"] == "005930"
-    assert legacy["result"]["workflow_node"] is None
+    assert completed["status"] == "succeeded"
+    assert completed["result"]["symbol"] == "005930"
+    assert completed["result"]["workflow_node"] == "stock_analysis"
