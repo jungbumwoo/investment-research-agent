@@ -5,8 +5,9 @@ description: >
   or implementation, when the human gives an instruction or makes a
   choice that decides a design or implementation question, or when
   documenting a substantial AI-assisted development session.
-  Maintain project-specific learning records in docs/ai, with one
-  immutable file per human decision in docs/ai/decisions/. Do not
+  Ask for explicit approval before writing or updating learning records
+  in docs/ai. Keep one immutable file per human decision in
+  docs/ai/decisions/. Do not
   create decision files for decisions the LLM made alone. Do not log
   routine trivial changes or raw conversations.
 ---
@@ -26,6 +27,31 @@ Focus on:
 
 Do not store complete conversations by default.
 
+## Approval before writing (applies to all sections)
+
+Read existing records as needed. Before creating or changing any
+learning record, including a correction, decision, session summary,
+status change, or cross-reference, follow these steps:
+
+1. Preview each proposed entry in the user's language. Give its target
+   file or proposed ID, the action (create, append, or update), and a
+   concise summary of what would be recorded. Include related edits
+   to older records in the preview.
+2. Ask which entries to save and wait for an explicit answer. Batch
+   related entries into one question, for example:
+   “DEC-0004에 실행 방식 선택을, sessions.md에 검증 결과를 기록해도 될까요?
+   둘 다, 결정만, 세션만, 또는 기록 생략 중에서 선택해 주세요.”
+3. Write only the approved entries. Approval to implement, a technical
+   decision, or a general “go ahead” about development does not authorize
+   logging. Approval applies only to the previewed content for this task.
+4. If approval is declined, unclear, or absent, skip unapproved writes.
+   Continue authorized development independently. Ask again only for
+   new entries or materially changed content. Create directories and
+   reserve IDs only when writing approved records.
+
+The rules below determine which records to propose. One approval covers
+all selected entries in the preview, including any listed follow-up edits.
+
 ## 1. Before Relevant Development Work
 
 1. Read relevant entries in docs/ai/corrections.md.
@@ -43,7 +69,7 @@ Do not store complete conversations by default.
 
 When the user explicitly corrects AI reasoning or implementation:
 
-Append an entry to docs/ai/corrections.md containing:
+Propose an entry for docs/ai/corrections.md containing:
 - Date
 - Topic
 - Affected files or modules
@@ -99,8 +125,8 @@ decisions.md.
 
 One task may produce several records when the human made several
 independent decisions. Do not bundle unrelated decisions in one file.
-A decision file is written even when code was also changed; the code
-change alone is not a reason to write one.
+Propose eligible decisions even when code was also changed. A code
+change alone is not a reason to propose a decision record.
 
 ### 3.2 Location, ID, and file name
 
@@ -233,7 +259,7 @@ Status history line to the old record pointing at the new one.
 
 ## 4. Record Development Sessions
 
-For substantial completed tasks, append a short summary to
+For substantial completed tasks, propose a short summary for
 docs/ai/sessions.md containing:
 - Date
 - Task summary
@@ -259,7 +285,8 @@ human choice belong in docs/ai/decisions/.
 - Do not duplicate the same correction or decision unnecessarily.
   If a record already covers it, reference its ID instead.
 - Never store credentials, tokens, secrets, or personal data.
-- Ask before recording confidential business information.
+- Explicitly identify confidential business information in the approval
+  request before including it in a record.
 
 ## 6. Completion
 

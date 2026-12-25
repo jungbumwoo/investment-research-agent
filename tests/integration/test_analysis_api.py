@@ -74,6 +74,8 @@ def test_analysis_round_trip(client,
     assert detail["error"] is None
     result = detail["result"]
     assert result["summary"]
+    if symbol is None:
+        assert result.pop("findings")["rankings"]
     assert {key: value for key, value in result.items() if key != "summary"} == {
         "market": market,
         "symbol": symbol,

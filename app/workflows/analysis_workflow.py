@@ -4,6 +4,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.domain.analysis import AnalysisDetail, AnalysisKind, SampleReport
 from app.jobs.samples import SAMPLES
+from app.workflows.market_workflow import run_market
 
 
 class AnalysisState(TypedDict):
@@ -12,10 +13,8 @@ class AnalysisState(TypedDict):
 
 
 def market_analysis(state: AnalysisState) -> dict[str, SampleReport]:
-    sample = SAMPLES[state["analysis"].market]
-    return {
-        "result": sample.model_copy(update={"symbol": None, "workflow_node": "market_analysis"})
-    }
+    analysis = state["analysis"]
+    return {"result": run_market(analysis.market, analysis.as_of)}
 
 
 def stock_analysis(state: AnalysisState) -> dict[str, SampleReport]:
@@ -26,7 +25,6 @@ def stock_analysis(state: AnalysisState) -> dict[str, SampleReport]:
             update={"symbol": analysis.symbol, "workflow_node": "stock_analysis"}
         )
     }
-
 
 def analysis_kind(state: AnalysisState) -> AnalysisKind:
     return state["analysis"].kind

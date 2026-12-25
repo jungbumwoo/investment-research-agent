@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -31,6 +31,9 @@ class AnalysisRow(Base):
         DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql"),
         nullable=False,
         server_default=FetchedValue(),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
     )
     status: Mapped[str] = mapped_column(String(10))
     verification_status: Mapped[str] = mapped_column(String(12))
@@ -86,6 +89,24 @@ class ResearchRepository:
             row = session.get(AnalysisRow, str(analysis_id))
             return AnalysisDetail.model_validate(row, from_attributes=True)
 
+    def latest_market(self, market: Market) -> AnalysisDetail | None:
+        # 1단계 보고서에는 순위가 없으므로 두 조회 API 모두 완전한 시장 보고서만 선택한다.
+        query = (
+            select(AnalysisRow)
+            .where(
+                AnalysisRow.market == market,
+                AnalysisRow.kind == "market",
+                AnalysisRow.status == "succeeded",
+                AnalysisRow.verification_status != "failed",
+                AnalysisRow.result["findings"]["rankings"].as_string().is_not(None),
+            )
+            .order_by(AnalysisRow.as_of.desc(), AnalysisRow.completed_at.desc(), AnalysisRow.id.desc())
+            .limit(1)
+        )
+        with self.sessions() as session:
+            row = session.scalar(query)
+            return AnalysisDetail.model_validate(row, from_attributes=True) if row else None
+
     def finish(
         self,
         analysis_id: UUID,
@@ -100,6 +121,7 @@ class ResearchRepository:
                 .where(AnalysisRow.id == str(analysis_id), AnalysisRow.status == "running")
                 .values(
                     status=status,
+                    completed_at=datetime.now(UTC).replace(tzinfo=None),
                     result=result.model_dump(mode="json") if result is not None else None,
                     error=error,
                 )
@@ -110,7 +132,10 @@ class ResearchRepository:
             session.execute(
                 update(AnalysisRow)
                 .where(AnalysisRow.status.in_(("queued", "running")))
-                .values(status="failed", result=None, error="analysis_interrupted")
+                .values(
+                    status="failed", result=None, error="analysis_interrupted",
+                    completed_at=datetime.now(UTC).replace(tzinfo=None),
+                )
             )
 
     def list_watchlist(self) -> list[WatchlistItem]:

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from time import perf_counter_ns
 from uuid import UUID
 
+from app.analysts.market import AnalystError
 from app.repositories.analysis import ResearchRepository
 from app.workflows.analysis_workflow import build_analysis_workflow
 
@@ -31,11 +32,12 @@ class SampleExecutor:
             result = self.workflow.invoke({"analysis": analysis})["result"]
             if result is None:
                 raise ValueError("Analysis workflow returned no report")
-        except Exception:
+        except Exception as exc:
             workflow_duration_ms = (perf_counter_ns() - started_ns) / 1_000_000
             logger.exception(TIMING_LOG, analysis_id, "failed", queue_lag_ms, workflow_duration_ms)
             self.repository.finish(
-                analysis_id, status="failed", result=None, error="sample_analysis_failed"
+                analysis_id, status="failed", result=None,
+                error=str(exc) if isinstance(exc, AnalystError) else "sample_analysis_failed",
             )
             return
 

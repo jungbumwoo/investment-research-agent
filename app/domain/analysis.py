@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-Market = Literal["US", "KR"]
+from app.domain.market import Market, MarketFindings
+
 AnalysisKind = Literal["market", "stock"]
 AnalysisStatus = Literal["queued", "running", "succeeded", "failed"]
 VerificationStatus = Literal["not_checked", "passed", "failed"]
@@ -35,6 +36,10 @@ class SampleReport(BaseModel):
     workflow_node: Literal["market_analysis", "stock_analysis"] | None = None
 
 
+class MarketReport(SampleReport):
+    findings: MarketFindings
+
+
 class AnalysisDetail(BaseModel):
     id: UUID
     kind: AnalysisKind
@@ -44,5 +49,5 @@ class AnalysisDetail(BaseModel):
     created_at: datetime = Field(exclude=True)
     status: AnalysisStatus
     verification_status: VerificationStatus
-    result: SampleReport | None
+    result: MarketReport | SampleReport | None
     error: str | None

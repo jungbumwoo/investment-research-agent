@@ -6,6 +6,9 @@ services:
       - ./migrations:/service/migrations
     environment:
       DATABASE_URL: mysql+pymysql://research:research-local@db:3306/research?charset=utf8mb4
+      LLM_PROVIDER: ${LLM_PROVIDER:-fixed}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4.1-mini}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

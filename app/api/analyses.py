@@ -4,6 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from app.domain.analysis import AnalysisDetail, AnalysisKind, AnalysisRequest, AnalysisSubmission
 from app.jobs.samples import SAMPLES
+from app.providers.market_data import trading_day
 
 router = APIRouter(prefix="/v1/analyses")
 
@@ -19,10 +20,17 @@ def submit_analysis(
     if symbol is not None and symbol != sample.symbol:
         raise HTTPException(422, "Unknown symbol for the selected market")
 
-    as_of = body.as_of or sample.trading_date
-    if as_of < sample.trading_date:
-        raise HTTPException(422, "No sample is available on or before as_of")
+    if kind == "market":
+        try:
+            day = trading_day(body.market, body.as_of)
+        except ValueError:
+            raise HTTPException(422, "No sample is available on or before as_of") from None
+    else:
+        day = sample.trading_date
+        if body.as_of and body.as_of < day:
+            raise HTTPException(422, "No sample is available on or before as_of")
 
+    as_of = body.as_of or day
     analysis_id = request.app.state.repository.create(kind, body.market, symbol, as_of)
     tasks.add_task(request.app.state.executor.submit, analysis_id)
     return AnalysisSubmission(id=analysis_id)

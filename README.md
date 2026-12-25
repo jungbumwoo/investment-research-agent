@@ -65,3 +65,31 @@ python -m pip install -e '.[test]'
 | 통합 테스트 | `python -m pytest tests/integration/` |
 
 단위 테스트는 시장·종목 분석 노드를 직접 호출합니다. 통합 테스트는 FastAPI의 `TestClient`와 테스트마다 새로 마이그레이션한 임시 SQLite DB를 사용하므로 Docker 없이 실행할 수 있습니다. 공통 fixture는 [tests/conftest.py](tests/conftest.py)에 있습니다.
+
+## 2A 시장 분석
+
+LangChain 의존성이 추가되어 최초 적용 시 `docker compose up -d --build`로 이미지를 갱신합니다. 기본값 `LLM_PROVIDER=fixed`는 키 없이 가상 자료와 노드별 고정 응답을 사용합니다.
+
+```sh
+curl -X POST http://localhost:8000/v1/analyses/market \
+  -H 'Content-Type: application/json' -d '{"market":"US"}'
+# 제출 응답의 id로 succeeded 상태를 확인한 뒤 조회합니다.
+curl 'http://localhost:8000/v1/market/latest?market=US'
+curl 'http://localhost:8000/v1/sectors/rankings?market=US'
+```
+
+MySQL 통합 테스트는 임시 스키마 생성·삭제 권한이 있는 테스트 전용 접속 URL을 `TEST_MYSQL_URL`에 설정하고 `python -m pytest tests/integration`으로 실행합니다. HTTP 테스트는 기본 고정 모델로 실행 중인 별도 Compose 환경에 미국·한국 분석을 한 건씩 생성합니다.
+
+```sh
+TEST_API_URL=http://localhost:8000 python -m pytest tests/e2e
+```
+
+### OpenAI 실호출 검증
+
+가상환경에 `OPENAI_API_KEY`를 환경변수로 주입한 뒤 아래 명령을 한 번 실행합니다. 미국 샘플 한 건에 `gpt-4.1-mini`를 노드별 1회씩 최대 3회 호출합니다. 재시도는 0회이며 별도 비용·출력 토큰 한도를 두지 않습니다.
+
+```sh
+RUN_LIVE_MARKET=1 python -m pytest tests/live
+```
+
+API에서도 실호출하려면 Compose가 읽는 환경에 `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4.1-mini`, `OPENAI_API_KEY`를 설정하고 `docker compose up -d api`를 실행합니다. 이 설정에서는 시장 분석 제출마다 세 노드에서 과금이 발생할 수 있습니다.

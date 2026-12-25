@@ -1,0 +1,106 @@
+# 서비스 동작 검증
+
+## 실행 조건
+
+사용자가 이번 작업에서 서비스 검증 실행을 명시적으로 요청한 경우에만 아래 절차를 수행한다. 요청 한 번당 한 번 실행한다. 코드 수정, 문서 편집, 커밋, 단순한 사용법 문의만으로는 검증을 시작하지 않는다.
+
+> 요청 예시 — `docs/ai/verify-service.md`에 따라 서비스를 실행하고 검증해 주세요.
+
+프로젝트 루트에서 실행하고 관찰한 결과를 보고한다.
+기본 검증은 `LLM_PROVIDER=fixed`로 수행한다. 실제 모델 검증은 사용자가 별도로 요청하고 호출 범위를 지정했을 때 [README](../../README.md)의 실호출 절차를 따른다.
+
+## 1. 격리된 환경 시작
+
+Docker 데몬과 Compose, 프로젝트의 테스트 환경을 확인한다. Python 3.12 이상과 `python -m pip install -e '.[test]'`로 준비한 환경을 사용한다.
+실행마다 고유한 프로젝트 이름을 만들고 이후 모든 Compose 명령에 같은 이름과 파일을 사용한다. 아래 명령은 한 셸에서 실행한다. 도구 호출마다 셸이 바뀌면 생성한 프로젝트 이름을 보관하고 각 명령에 다시 지정한다.
+
+```sh
+docker info --format '{{.ServerVersion}}'
+docker compose version
+export COMPOSE_PROJECT_NAME="ira-verify-$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
+export COMPOSE_FILE=docker-compose.yml
+export API_PORT=0 LLM_PROVIDER=fixed OPENAI_API_KEY=''
+echo "$COMPOSE_PROJECT_NAME"
+docker compose --env-file /dev/null config --quiet
+docker compose --env-file /dev/null up -d --build --wait --wait-timeout 150
+docker compose --env-file /dev/null ps -a
+docker compose --env-file /dev/null port api 8000
+```
+
+`db`가 healthy이고 `api`가 running인지 확인한다. API에는 별도 healthcheck가 없으므로 HTTP 준비를 따로 확인한다. 출력된 로컬 주소를 사용한다.
+
+```sh
+export TEST_API_URL="http://$(docker compose --env-file /dev/null port api 8000)"
+curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 3 --retry-max-time 30 "$TEST_API_URL/v1/watchlist"
+```
+
+## 2. 실제 요청과 결과 확인
+
+1. [API 점검표](#api-점검표)에 따라 관심 종목, 종목 분석, 오류 응답을 직접 확인한다.
+2. `python -m pytest -q -rs tests/e2e/test_market_http.py`를 실행한다. US·KR 두 사례가 모두 통과했는지 확인한다. 환경변수 누락으로 건너뛴 테스트는 미검증으로 표시한다.
+3. [점검표](#api-점검표)의 시장 보고서와 출처를 확인한다. E2E 테스트는 제출 ID를 대조하고 점검표에서는 최신 조회로 확인한 ID를 보고한다.
+
+## 3. 실패 진단과 정리
+
+실패하면 해당 단계에서 응답 코드, 분석 ID, 오류 코드와 아래 명령의 관련 로그를 확인한다. 키, 비밀번호, 접속 문자열은 출력에 포함하지 않는다. 요청이 시간 초과되면 기존 ID로 상태를 확인한다. 중복 제출을 피한다.
+
+```sh
+docker compose --env-file /dev/null ps -a
+docker compose --env-file /dev/null logs --no-color --tail 80 api db
+```
+
+성공·실패 모두 이번 실행에서 직접 생성한 `ira-verify-*` 프로젝트 이름을 확인한 뒤 그 프로젝트만 정리한다. 프로젝트 이름이 유실되면 최초 출력에서 복구한다. 사용자가 지정한 기존 환경을 점검할 때는 해당 환경의 생명주기와 데이터를 보존한다.
+
+```sh
+case "${COMPOSE_PROJECT_NAME:?}" in
+  ira-verify-*) docker compose --env-file /dev/null -p "$COMPOSE_PROJECT_NAME" down --volumes --rmi local ;;
+  *) echo "검증 프로젝트 이름을 확인하세요" >&2; exit 1 ;;
+esac
+```
+
+최종 답변에는 각 단계의 통과·실패·미검증 여부, 시장별 분석 ID와 1위 섹터, 종목 분석 상태, 오류 응답 코드, 정리 결과를 적는다. 실패 시 기대값과 관찰값을 함께 적는다. 실제로 관찰한 범위 안에서 서비스 상태를 판정한다.
+
+## API 점검표
+
+새 검증용 DB의 고정 샘플을 기준으로 한다. 프로젝트 루트에서 1단계에서 설정한 `TEST_API_URL`을 사용한다. HTTP 상태와 응답 본문을 모두 확인한다.
+
+### 관심 종목과 종목 분석
+
+```sh
+curl -si "$TEST_API_URL/v1/watchlist"
+curl -si "$TEST_API_URL/v1/analyses/stocks/005930" -H 'Content-Type: application/json' -d '{"market":"KR"}'
+```
+
+- 관심 종목은 200이며 `US/AAPL`과 `KR/005930`을 포함한다.
+- 제출은 202이며 응답의 `id`는 UUID다. 아래 명령에 해당 ID를 넣어 0.5초 간격으로 최대 30회 조회한다. 완료 즉시 조회를 끝낸다.
+
+```sh
+curl -si "$TEST_API_URL/v1/analyses/$ANALYSIS_ID"
+```
+
+- 조회는 200이어야 한다. `queued`와 `running`이면 계속 조회하고 `failed`이면 `error`를 보고한다. 제한 시간까지 완료되지 않으면 시간 초과로 처리한다.
+- `succeeded`이면 제출 ID 일치, `error=null`, `kind=stock`, `market=KR`, `symbol="005930"`, `result.workflow_node=stock_analysis`, `result.currency=KRW`, 비어 있지 않은 `result.summary`를 확인한다.
+
+### 잘못된 입력과 없는 리소스
+
+```sh
+curl -si "$TEST_API_URL/v1/analyses/stocks/005930" -H 'Content-Type: application/json' -d '{"market":"US"}'
+curl -si "$TEST_API_URL/v1/analyses/00000000-0000-0000-0000-000000000000"
+```
+
+시장·심볼이 불일치하면 422, 존재하지 않는 분석 ID는 404를 기대한다.
+
+### 시장 분석
+
+E2E 테스트가 제출한 시장별 분석을 아래 명령으로 조회한다. 시장별로 `US`, `KR`을 각각 대입한다.
+
+```sh
+curl -si "$TEST_API_URL/v1/market/latest?market=$MARKET"
+curl -si "$TEST_API_URL/v1/sectors/rankings?market=$MARKET"
+```
+
+- 두 응답 모두 200이다. 최신 보고서의 `id`와 순위의 `analysis_id`가 일치하고 `market`과 `as_of`도 동일하다.
+- `result.workflow_node`는 `market_analysis`다. `result.findings`의 `sector`, `macro`, `sentiment`는 각각 요약이 있고 해당 `source_id`가 `inputs.source_ids`의 같은 항목과 일치한다.
+- `rankings`는 비어 있지 않고 첫 항목의 `rank`가 1이다. 전체 배열이 `result.findings.rankings`와 같다.
+
+API 계약은 [API 명세](../api.md), 고정 샘플은 [종목 자료](../../app/jobs/samples.py)와 [시장 자료](../../app/providers/market_data.py)를 기준으로 관리한다. 엔드포인트나 샘플 변경 시 이 점검표와 [HTTP 테스트](../../tests/e2e/test_market_http.py)를 함께 확인한다.

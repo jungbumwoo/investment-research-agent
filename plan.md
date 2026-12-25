@@ -12,6 +12,7 @@
 | LLM | Codex와 Claude용 API 키 설정 지원 | 제공자와 모델을 설정으로 선택한다. 키는 실행 환경에서 주입하고 예제 설정에는 빈 값만 둔다. |
 | 작업 실행 위치 | FastAPI 단일 프로세스 (2026-12-24 확정) | uvicorn 워커 1개로 실행한다. 재시작으로 중단된 작업은 실패로 표시하고 사용자가 다시 제출한다. MySQL 작업 테이블을 쓰는 별도 워커는 3단계 이후 선택 실습으로 둔다. |
 | Codex 연결 방식 | OpenAI 모델 직접 호출 (2026-12-24 확정) | Claude와 같은 LangChain 분석 경로를 사용한다. Codex CLI/SDK 실행은 별도 실행기와 결과 변환이 필요해 범위에서 제외한다. |
+| 2A 실호출 검증 | OpenAI `gpt-4.1-mini` | 미국 고정 샘플 한 건, 최대 3회, 재시도 0회. 별도 호출 비용 및 출력 토큰 예산은 설정하지 않는다. |
 
 작업 실행 위치를 정할 때 Redis/RabbitMQ 기반 작업 큐와 Temporal 같은 durable workflow 엔진도 검토했다. workflow 패턴 학습에 비해 구성과 운영 부담이 커서 제외했다.
 
@@ -19,7 +20,6 @@
 
 | 결정할 항목 | 시점 |
 |---|---|
-| 사용할 모델명과 호출 예산 | 2A의 실제 LLM 연결 전 |
 | 한국 실적 콜 자료의 확보 방법과 대체 자료(IR 자료, 공시) | 2B 전 |
 | 미국·한국 데이터 공급자 | 3단계 후 실제 데이터 연결 전 |
 | 선택형 ML 주제 | 4단계 전 |
@@ -91,12 +91,14 @@ FastAPI 라우터, Pydantic 요청·응답 모델, 저장소와 실행기를 붙
 
 **통과 조건**
 
-- [ ] 손계산한 수익률과 동점 순위 규칙이 단위 테스트와 일치한다.
-- [ ] 세 노드의 완료 순서를 바꿔도 보고서에 각 결과가 한 번씩 포함된다.
-- [ ] 노드 하나가 실패해도 기존 최신 보고서와 순위가 유지된다.
-- [ ] 거래일이 다른 두 시장에서 한쪽을 분석해도 다른 쪽의 순위와 최신 분석이 바뀌지 않는다.
-- [ ] 과거 기준일을 나중에 분석해도 더 최근 기준일의 결과가 최신으로 유지된다.
+- [x] 손계산한 수익률과 동점 순위 규칙이 단위 테스트와 일치한다.
+- [x] 세 노드의 완료 순서를 바꿔도 보고서에 각 결과가 한 번씩 포함된다.
+- [x] 노드 하나가 실패해도 기존 최신 보고서와 순위가 유지된다.
+- [x] 거래일이 다른 두 시장에서 한쪽을 분석해도 다른 쪽의 순위와 최신 분석이 바뀌지 않는다.
+- [x] 과거 기준일을 나중에 분석해도 더 최근 기준일의 결과가 최신으로 유지된다.
 - [ ] 실제 LLM 응답이 Pydantic 검증을 통과하고, 형식 오류 응답을 주입하면 원인을 알 수 있는 실패로 기록된다.
+
+형식 오류 주입과 노드별 실패 코드 검증은 완료했다. 실제 응답 검증은 [실호출 절차](README.md#openai-실호출-검증)를 따른다.
 
 ### 2B — 실적 콜 분석과 Prompt Chaining
 
@@ -210,18 +212,19 @@ ml에서 과거 시점에 알 수 있었던 특성만 사용하고 기간순으�
 
 ```bash
 # 1. 단위 테스트
-pytest tests/unit
+python -m pytest tests/units
 
 # 2. 고정 공급자·모델 기반 API·그래프 통합 테스트 (MySQL 사용)
-docker compose up -d --wait mysql
-pytest tests/integration
+# 테스트 전용 MySQL 접속 주소를 TEST_MYSQL_URL로 설정한다.
+python -m pytest tests/integration
 
 # 3. Compose 환경에서 제출·조회
-docker compose up -d --build --wait
-pytest tests/e2e
+LLM_PROVIDER=fixed docker compose up -d --build --wait
+# API 기동 완료 후 실행한다.
+TEST_API_URL=http://localhost:8000 python -m pytest tests/e2e
 
 # 4. 실제 서비스 호출 (2A부터, 키가 설정된 환경에서만 별도 실행)
-pytest tests/live
+RUN_LIVE_MARKET=1 python -m pytest tests/live
 ```
 
 스키마를 변경하면 이전 단계 DB에서 업그레이드되는지도 확인한다.
