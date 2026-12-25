@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.concurrency import run_in_threadpool
@@ -11,6 +12,7 @@ from app.api import analyses, market, watchlist
 from app.config import database_url
 from app.jobs.executor import SampleExecutor
 from app.repositories.analysis import ResearchRepository
+from app.web import routes as web
 
 
 def configure_logging() -> None:
@@ -49,3 +51,5 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(analyses.router)
 app.include_router(market.router)
 app.include_router(watchlist.router)
+app.include_router(web.router)
+app.mount("/static", StaticFiles(directory=web.STATIC_DIR), name="static")

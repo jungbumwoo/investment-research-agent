@@ -11,6 +11,9 @@
 | `GET` | `/v1/stocks/{symbol}/latest-analysis` | 최신 종목 분석 조회 |
 | `POST` | `/v1/watchlist` | 관심 종목 등록 |
 | `GET` | `/v1/watchlist` | 관심 종목 조회 |
+| `GET` | `/analyses/{id}` | 분석 결과 웹 페이지(HTML) |
+
+`/analyses/{id}`는 저장된 결과를 HTML로 보여주며 Swagger UI에는 나타나지 않습니다. 대기·실행 중인 분석은 5초마다 새로고침합니다. 없는 ID는 404, 저장된 보고서가 현재 형식과 달라 읽을 수 없으면 422 안내 페이지를 반환합니다.
 
 분석 요청의 `market`과 `as_of`, 분석 상태, 최신 결과 선정 기준은 [공통 계약](../plan.md#공통-계약)을 참고합니다. 관심 종목 등록의 요청·응답 형식은 추후 정의합니다.
 

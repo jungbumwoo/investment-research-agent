@@ -48,6 +48,7 @@ investment-research/
 │   │   └── macro.py
 │   │
 │   ├── repositories/
+│   ├── web/             # 분석 결과 HTML: routes, filters, templates, static
 │   ├── prompts/
 │   ├── jobs/
 │   ├── llm/

@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "exchange-calendars>=4.13,<5",
     "httpx>=0.28,<1",
+    "jinja2>=3.1,<4",
     "langgraph>=1,<2",
     "pydantic>=2.10,<3",
     "pymysql[rsa]>=1.1,<2",
@@ -24,7 +25,7 @@ dependencies = [
 test = ["pytest>=8,<10"]
 
 [tool.setuptools.package-data]
-app = ["settings.yaml"]
+app = ["settings.yaml", "web/templates/*.html", "web/static/*.css"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

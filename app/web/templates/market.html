@@ -1,0 +1,174 @@
+{% set zone = result.timezone %}
+{% set sources = result.sources %}
+{% set benchmarks = result.benchmarks | ordered(benchmark_order[result.market]) %}
+{% set hypotheses = result.hypotheses | ordered(analyst_labels) %}
+
+{% macro refs(ids) %}
+  {% for uid in ids %}
+    {% if uid in sources %}<a class="ref" href="#source-{{ uid }}">{{ uid }}</a>{% else %}<span class="ref">{{ uid }}</span>{% endif %}
+  {% else %}없음{% endfor %}
+{% endmacro %}
+
+{% macro link(url, label) %}
+  {% if url | safe_url %}<a href="{{ url }}" rel="noreferrer">{{ label }}</a>{% else %}{{ label }}{% endif %}
+{% endmacro %}
+
+<nav>
+  <a href="#summary">요약</a>
+  <a href="#benchmarks">가격 흐름</a>
+  {% for key, _ in hypotheses %}<a href="#hypothesis-{{ key }}">{{ analyst_labels.get(key, key) }}</a>{% endfor %}
+  <a href="#sector-prices">섹터 가격</a>
+  <a href="#sources">출처 ({{ sources | length }})</a>
+  <a href="#searches">검색 기록 ({{ result.searches | length }})</a>
+  <a href="#runs">모델 실행</a>
+</nav>
+
+<section id="summary">
+  <h2>최종 요약</h2>
+  <p>{{ result.summary | linkify(sources) }}</p>
+  <h3>불확실성</h3>
+  <p>{{ result.evaluation.uncertainty | linkify(sources) }}</p>
+</section>
+
+<section id="benchmarks">
+  <h2>가격 흐름</h2>
+  <div class="cards">
+  {% for symbol, b in benchmarks %}
+    {% set action = b.price_action %}
+    <article>
+      <h3>{{ b.name }} <small>{{ symbol }}</small></h3>
+      <dl>
+        <dt>전일 종가</dt><dd>{{ b.previous | price }}</dd>
+        <dt>시가 / 고가</dt><dd>{{ b.open | price }} / {{ b.high | price }}</dd>
+        <dt>저가 / 종가</dt><dd>{{ b.low | price }} / {{ b.close | price }}</dd>
+        <dt>일간</dt><dd>{{ action.daily }} {{ action.daily_pct | pct }}</dd>
+        <dt>갭 / 장중</dt><dd>{{ action.gap_pct | pct }} / {{ action.intraday_pct | pct }}</dd>
+        <dt>장중 유형</dt><dd>{{ action.pattern or action.missing_reason or "없음" }}</dd>
+        <dt>반전 시각</dt><dd>{{ action.turning_at | localtime(zone) }}{% if action.multiple_reversals %} (복수 반전){% endif %}</dd>
+        {% if action.missing_reason %}<dt>결측 사유</dt><dd>{{ action.missing_reason }}</dd>{% endif %}
+      </dl>
+      <h4>구간 수익률</h4>
+      <ul>
+      {% for segment in action.segments %}
+        <li>{{ symbol }}:s{{ loop.index0 }} · {{ segment.start | localtime(zone) }} ~ {{ segment.end | localtime(zone) }} · {{ segment.return_pct | pct }}</li>
+      {% else %}
+        <li>없음</li>
+      {% endfor %}
+      </ul>
+      <p>{{ action.rationale | linkify(sources) }}</p>
+    </article>
+  {% else %}
+    <p>없음</p>
+  {% endfor %}
+  </div>
+</section>
+
+{% for key, hypothesis in hypotheses %}
+<section id="hypothesis-{{ key }}">
+  <h2>{{ analyst_labels.get(key, key) }}</h2>
+  <h3>가설 <small>{{ hypothesis.segment }}</small></h3>
+  <p class="lead">{{ hypothesis.summary | linkify(sources) }}</p>
+  <dl>
+    <dt>관측</dt><dd>{{ hypothesis.observation | linkify(sources) }}</dd>
+    <dt>한계</dt><dd>{{ hypothesis.limitation | linkify(sources) }}</dd>
+    <dt>근거</dt><dd>{{ refs(hypothesis.evidence) }}</dd>
+  </dl>
+  <h3>반론</h3>
+  {% for counter in result.counterarguments if counter.target == key %}
+  <dl>
+    <dt>대안</dt><dd>{{ counter.alternative | linkify(sources) }}</dd>
+    <dt>영향</dt><dd>{{ counter.impact | linkify(sources) }}</dd>
+    <dt>의견</dt><dd>{{ counter.opinion | linkify(sources) }}</dd>
+    <dt>근거</dt><dd>{{ refs(counter.evidence) }}</dd>
+  </dl>
+  {% else %}<p>없음</p>{% endfor %}
+  <h3>판정</h3>
+  {% for verdict in result.evaluation.verdicts if verdict.target == key %}
+  <p><strong class="decision">{{ verdict.decision }}</strong> {{ verdict.reason | linkify(sources) }}</p>
+  <dl><dt>근거</dt><dd>{{ refs(verdict.evidence) }}</dd></dl>
+  {% else %}<p>없음</p>{% endfor %}
+</section>
+{% endfor %}
+
+<section id="sector-prices">
+  <h2>섹터 가격</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>섹터</th><th>20일 전</th><th>5일 전</th><th>종가</th>
+      {% for symbol, _ in benchmarks %}<th>{{ symbol }} 대비 당일</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in result.findings.inputs.prices %}
+      <tr><td>{{ row.sector }}</td><td>{{ row.close_20d_ago | price }}</td><td>{{ row.close_5d_ago | price }}</td><td>{{ row.close | price }}</td>
+        {% for symbol, _ in benchmarks %}<td>{{ row.relative_daily_pp.get(symbol) | pp }}</td>{% endfor %}</tr>
+    {% else %}
+      <tr><td colspan="{{ 4 + result.benchmarks | length }}">없음</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="sources">
+  <h2>출처</h2>
+  {% for uid, source in sources.items() %}
+  <article id="source-{{ uid }}">
+    <h3>{{ link(source.key, source.key) }}</h3>
+    <p class="meta">{{ source.publisher }} · 관측 {{ source.observed_at | localtime(zone) }} · 공개 {{ source.published_at | localtime(zone) }} · {{ uid }}</p>
+    <dl>
+    {% for name, value in source.facts.items() %}
+      <dt>{{ fact_labels.get(name, name) }}</dt>
+      <dd>{% if name == "url" %}{{ link(value, value) }}{% elif name in ("opened", "closed", "start", "from") %}{{ value | localtime(zone) }}{% elif name == "summary" and value is string %}{{ value | linkify(sources) }}{% else %}{{ value | fact }}{% endif %}</dd>
+    {% endfor %}
+    </dl>
+  </article>
+  {% else %}<p>없음</p>{% endfor %}
+</section>
+
+<section id="searches">
+  <h2>검색 기록</h2>
+  {% for search in result.searches %}
+  <article>
+    <h3>{{ loop.index }}. {{ analyst_labels.get(search.analyst, search.analyst) }} · {{ search.dataset }}{% if search.action %} · {{ search.action }}{% endif %}</h3>
+    <p class="meta">조회 {{ search.queried_at | localtime(zone) }} · 범위 {{ search.start | localtime(zone) }} ~ {{ search.end | localtime(zone) }}</p>
+    <dl>
+      <dt>검색어</dt><dd>{% for query in search.queries or ([search.query] if search.query else []) %}<div>{{ query }}</div>{% else %}없음{% endfor %}</dd>
+      {% if search.purpose %}<dt>목적</dt><dd>{{ search.purpose }}</dd>{% endif %}
+      <dt>확보</dt><dd>{{ refs(search.found) }}</dd>
+      <dt>채택</dt><dd>{{ refs(search.adopted) }}</dd>
+      {% if search.error %}<dt>오류</dt><dd class="error">{{ search.error }}</dd>{% endif %}
+    </dl>
+    {% if search.results %}
+    <ul>
+    {% for item in search.results %}
+      <li>
+        {{ link(item.url, item.title or item.url) }}
+        <div class="meta">
+          {% if item.excluded %}제외: {{ item.excluded }}{% elif item.source_id %}채택: {{ refs([item.source_id]) }}{% endif %}
+          {% if item.published_at %} · 공개 {{ item.published_at | localtime(zone) }}{% endif %}
+        </div>
+        {% if item.summary %}<div>{{ item.summary | linkify(sources) }}</div>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+  </article>
+  {% else %}<p>없음</p>{% endfor %}
+</section>
+
+<section id="runs">
+  <h2>모델 실행</h2>
+  <p class="meta">라우팅 {{ result.routing_version }}
+    {% for name, count in result.call_counts.items() %} · {{ name }} {{ count }}{% endfor %}</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>단계</th><th>공급자</th><th>등급</th><th>요청 모델</th><th>실제 모델</th><th>프롬프트</th></tr></thead>
+    <tbody>
+    {% for run in result.model_runs %}
+      <tr><td>{{ run.node }}</td><td>{{ run.provider }}</td><td>{{ run.tier or "없음" }}</td><td>{{ run.model_id }}</td><td>{{ run.actual_id }}</td><td>{{ run.prompt_version }}</td></tr>
+    {% else %}
+      <tr><td colspan="6">없음</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>

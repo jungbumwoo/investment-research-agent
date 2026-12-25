@@ -55,6 +55,8 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 서버가 시작되면 브라우저에서 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)로 접속해 Swagger UI를 사용할 수 있습니다. API 목록을 확인하고 **Try it out**으로 직접 호출합니다. 시장 분석을 제출하면 모델 호출 비용이 발생합니다. Docker로 전체를 실행한 경우에도 같은 주소를 사용하며, `API_PORT`를 지정했다면 그 포트로 접속합니다.
 
+분석 결과는 `http://127.0.0.1:8000/analyses/{분석 ID}`에서 웹 페이지로 볼 수 있습니다. JSON은 `/v1/analyses/{분석 ID}`를 사용합니다. 템플릿은 [app/web/templates](app/web/templates)에 있으며 요청할 때마다 HTML을 만들므로 템플릿 수정은 과거 보고서에도 적용됩니다. 웹 페이지를 위해 `jinja2` 의존성이 추가되었으므로, 기존 가상환경은 `python -m pip install -e '.[test]'`를, Docker는 `docker compose up -d --build`를 다시 실행합니다.
+
 [Compose 설정](docker-compose.yml)은 MySQL을 `127.0.0.1:13306`에 연결합니다. Docker의 API는 내부 주소 `db:3306`을 사용하고 로컬 API와 Alembic은 `app/settings.yaml`의 `database_url`을 사용합니다. 포트가 겹치면 `docker-compose.yml`의 호스트 포트와 `app/settings.yaml`의 `database_url` 포트를 함께 변경한 후 위 DB 시작 명령을 다시 실행합니다. 기존 MySQL 볼륨을 이어서 사용하며 포트 설정이 바뀌면 DB 컨테이너가 재생성될 수 있습니다.
 
 새 터미널에서는 `source .venv/bin/activate`부터 실행합니다. 의존성 설치는 처음이나 의존성이 변경됐을 때 필요합니다. `.env`에는 셸에서 읽을 수 있는 `KEY=value` 형식을 사용하고 특수문자가 들어간 키는 작은따옴표로 감쌉니다. 로컬 API를 종료하려면 `Ctrl+C`를 누르고, Docker 실행으로 돌아갈 때는 `docker compose up -d --build`를 사용합니다.
