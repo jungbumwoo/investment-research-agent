@@ -45,13 +45,14 @@ def test_executor_decides_final_status(
         analysis_id, status=expected_status, result=result, error=expected_error
     )
     assert caplog.messages == [
+        f"analysis_id={analysis_id} status=submitting",
         f"analysis_id={analysis_id} status={expected_status} "
         "queue_lag_ms=1250.500 workflow_duration_ms=12.345"
     ]
 
 
 def test_unclaimed_analysis_skips_timing(caplog):
-    """작업을 선점하지 못하면 워크플로를 실행하지 않고 측정 로그도 생략한다."""
+    """작업을 선점하지 못하면 워크플로를 실행하지 않고 제출 로그만 남긴다."""
     # Given
     repository = Mock(spec=ResearchRepository)
     repository.claim.return_value = None
@@ -59,10 +60,12 @@ def test_unclaimed_analysis_skips_timing(caplog):
     executor.workflow.invoke = Mock()
     caplog.set_level(logging.INFO, logger="app.jobs.executor")
 
+    analysis_id = uuid4()
+
     # When
-    executor.submit(uuid4())
+    executor.submit(analysis_id)
 
     # Then
     executor.workflow.invoke.assert_not_called()
     repository.finish.assert_not_called()
-    assert not caplog.messages
+    assert caplog.messages == [f"analysis_id={analysis_id} status=submitting"]

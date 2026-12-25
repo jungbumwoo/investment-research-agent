@@ -141,6 +141,8 @@ def test_yaml_configuration(tmp_path, market_http, monkeypatch):
         "  medium: gpt-standard\n"
         "  high: gpt-large\n"
         "  counter: claude-review\n"
+        "counter_max_tokens: 1000\n"
+        "counter_timeout_seconds: 30\n"
     )
     monkeypatch.setattr("app.config.SETTINGS_FILE", path)
     monkeypatch.delenv("DATABASE_URL", raising=False)

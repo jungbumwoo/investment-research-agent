@@ -1,3 +1,4 @@
+import logging
 from typing import NotRequired, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -6,6 +7,8 @@ from app.domain.analysis import AnalysisDetail, AnalysisKind, AnalysisReport, Ma
 from app.repositories.analysis import ResearchRepository
 from app.jobs.samples import SAMPLES
 from app.workflows.market_workflow import run_market
+
+logger = logging.getLogger(__name__)
 
 
 class AnalysisState(TypedDict):
@@ -21,11 +24,13 @@ def market_analysis(state: AnalysisState) -> dict[str, MarketReport]:
     def reserve(choose):
         return repository.reserve_evaluation(analysis.id, choose) if repository else choose()
 
-    return {"result": run_market(analysis.market, analysis.as_of, reserve)}
+    logger.info("analysis_id=%s kind=market market=%s", analysis.id, analysis.market)
+    return {"result": run_market(analysis.market, analysis.as_of, reserve, analysis.id)}
 
 
 def stock_analysis(state: AnalysisState) -> dict[str, StockReport]:
     analysis = state["analysis"]
+    logger.info("analysis_id=%s kind=stock market=%s using fixed sample", analysis.id, analysis.market)
     return {"result": SAMPLES[analysis.market].model_copy()}
 
 

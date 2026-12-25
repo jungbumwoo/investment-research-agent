@@ -37,7 +37,6 @@ investment-research/
 │   │
 │   ├── quantitative/
 │   │   ├── indicators.py
-│   │   ├── sector_scoring.py
 │   │   ├── stock_scoring.py
 │   │   └── financial_metrics.py
 │   │

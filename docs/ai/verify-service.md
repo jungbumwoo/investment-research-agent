@@ -97,11 +97,9 @@ E2E 테스트가 제출한 시장별 분석을 아래 명령으로 조회한다.
 
 ```sh
 curl -si "$TEST_API_URL/v1/market/latest?market=$MARKET"
-curl -si "$TEST_API_URL/v1/sectors/rankings?market=$MARKET"
 ```
 
-- 두 응답 모두 200이다. 최신 보고서의 `id`와 순위의 `analysis_id`가 일치하고 `market`과 `as_of`도 동일하다.
+- 응답은 200이고 `market`은 요청한 시장과 동일하다.
 - `result.workflow_node`는 `market_analysis`다. `result.findings`의 `sector`, `macro`, `sentiment`는 각각 요약이 있고 해당 `source_id`가 `inputs.source_ids`의 같은 항목과 일치한다.
-- `rankings`는 비어 있지 않고 첫 항목의 `rank`가 1이다. 전체 배열이 `result.findings.rankings`와 같다.
 
 API 계약은 [API 명세](../api.md), 자료는 [종목 자료](../../app/jobs/samples.py)와 [시장 자료](../../app/providers/market_data.py)를 기준으로 관리한다. 엔드포인트나 샘플 변경 시 이 점검표와 [HTTP 테스트](../../tests/e2e/test_market_http.py)를 함께 확인한다.

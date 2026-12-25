@@ -4,3 +4,6 @@ models:
   medium: gpt-6.1-terra
   high: gpt-6.2-sol
   counter: claude-sonnet-5-6
+# 반론 모델 호출 한도. max_tokens에는 thinking 토큰도 포함된다.
+counter_max_tokens: 16000
+counter_timeout_seconds: 300

@@ -129,6 +129,25 @@ def test_anthropic_rebuttal(monkeypatch):
     assert book.sources[record.found[0]].facts["title"] == "고용"
 
 
+def test_anthropic_split_answer():
+    """인용 때문에 나뉜 답변 블록은 이어 붙이고 검색 전 설명은 제외한다."""
+    # Given
+    answer = json.dumps(dict(purpose="가설 재검토", citations=[], analysis={"arguments": []}))
+    response = {"content": [
+        {"type": "text", "text": "검색하겠습니다."},
+        {"type": "server_tool_use", "name": "web_search", "id": "call", "input": {"query": "수치"}},
+        {"type": "web_search_tool_result", "tool_use_id": "call", "content": []},
+        {"type": "text", "text": answer[:20]},
+        {"type": "text", "text": answer[20:]},
+    ]}
+
+    # When
+    output = json.loads(resolve(response, Evidence("counter"), CLOSE, CLOSE, {}))
+
+    # Then
+    assert output == {"arguments": []}
+
+
 def test_private_result_rejected(monkeypatch):
     """공개 URL의 DNS가 내부 주소로 해석되면 HTTP 연결을 차단한다."""
     # Given

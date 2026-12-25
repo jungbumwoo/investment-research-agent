@@ -56,12 +56,15 @@ def anthropic_output(body):
             uid = part["tool_use_id"]
             query = queries.pop(uid, None)
             results = part["content"]
+            # 검색 전의 설명은 버리고 마지막 검색 뒤의 답변만 모은다.
+            text = ""
             if isinstance(results, list):
                 calls.append((uid, "search", [query] if query else [], results, None))
             else:
                 calls.append((uid, "search", [query] if query else [], [], results["error_code"]))
         elif part["type"] == "text":
-            text = part["text"]
+            # 인용이 붙은 답변은 여러 텍스트 블록으로 나뉘어 온다.
+            text += part["text"]
     for uid, query in queries.items():
         calls.append((uid, "search", [query] if query else [], [], "missing_result"))
     return calls, text

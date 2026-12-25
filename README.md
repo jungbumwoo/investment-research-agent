@@ -33,7 +33,7 @@ Python 3.12 이상과 Docker Compose를 사용합니다. MySQL만 Docker로 실�
 
 ```sh
 docker compose stop api
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --wait db
+docker compose up -d --wait db
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -47,9 +47,34 @@ alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-[로컬 Compose 설정](docker-compose.local.yml)은 MySQL을 `127.0.0.1:13306`에 연결합니다. Docker의 API는 내부 주소 `db:3306`을 사용하고 로컬 API와 Alembic은 `app/settings.yaml`의 `database_url`을 사용합니다. 포트가 겹치면 `docker-compose.local.yml`의 호스트 포트와 `app/settings.yaml`의 `database_url` 포트를 함께 변경한 후 위 DB 시작 명령을 다시 실행합니다. 기존 MySQL 볼륨을 이어서 사용하며 포트 설정이 바뀌면 DB 컨테이너가 재생성될 수 있습니다.
+의존성을 설치한 후에는 가상환경을 활성화한 상태에서 [run-local.sh](run-local.sh)로 DB 시작, 마이그레이션, API 실행을 한 번에 할 수 있습니다. Docker의 API도 중지하므로 진행 중인 분석이 끝난 후 실행합니다.
+
+```sh
+./run-local.sh
+```
+
+서버가 시작되면 브라우저에서 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)로 접속해 Swagger UI를 사용할 수 있습니다. API 목록을 확인하고 **Try it out**으로 직접 호출합니다. 시장 분석을 제출하면 모델 호출 비용이 발생합니다. Docker로 전체를 실행한 경우에도 같은 주소를 사용하며, `API_PORT`를 지정했다면 그 포트로 접속합니다.
+
+[Compose 설정](docker-compose.yml)은 MySQL을 `127.0.0.1:13306`에 연결합니다. Docker의 API는 내부 주소 `db:3306`을 사용하고 로컬 API와 Alembic은 `app/settings.yaml`의 `database_url`을 사용합니다. 포트가 겹치면 `docker-compose.yml`의 호스트 포트와 `app/settings.yaml`의 `database_url` 포트를 함께 변경한 후 위 DB 시작 명령을 다시 실행합니다. 기존 MySQL 볼륨을 이어서 사용하며 포트 설정이 바뀌면 DB 컨테이너가 재생성될 수 있습니다.
 
 새 터미널에서는 `source .venv/bin/activate`부터 실행합니다. 의존성 설치는 처음이나 의존성이 변경됐을 때 필요합니다. `.env`에는 셸에서 읽을 수 있는 `KEY=value` 형식을 사용하고 특수문자가 들어간 키는 작은따옴표로 감쌉니다. 로컬 API를 종료하려면 `Ctrl+C`를 누르고, Docker 실행으로 돌아갈 때는 `docker compose up -d --build`를 사용합니다.
+
+#### 시작할 때 MySQL 연결이 거부되는 경우
+
+`Can't connect to MySQL server on '127.0.0.1' ([Errno 61] Connection refused)`와 함께 `Application startup failed`가 나오면 DB가 `127.0.0.1:13306`에 열려 있지 않은 것입니다. 먼저 상태를 확인합니다.
+
+```sh
+docker compose ps -a db
+```
+
+`PORTS`에 `127.0.0.1:13306->3306/tcp`가 없으면 다음 명령으로 DB 컨테이너에 현재 설정을 적용한 후 API를 다시 실행합니다. 컨테이너가 새로 만들어질 수 있지만 `mysql-data` 볼륨의 데이터는 유지됩니다.
+
+```sh
+docker compose stop api
+docker compose up -d --wait db
+```
+
+컨테이너 목록이 비어 있거나 중지 상태일 때도 같은 명령을 사용합니다. Docker 자체가 꺼져 있으면 Docker를 먼저 실행합니다.
 
 ### 기존 컨테이너 재사용
 
@@ -122,7 +147,7 @@ OpenAI 모델 세 개는 서로 다른 ID를 지정하고 Chat Completions의 JS
 
 의존성 변경 시 `docker compose up -d --build --no-deps api`로 API 이미지를 갱신합니다. 시작 시 Alembic 0004가 최종 평가 모델 선택을 저장할 JSON 열을 추가합니다. 로컬 실행에서는 `python -m pip install -e '.[test]'` 후 `alembic upgrade head`를 실행합니다.
 
-시장 분석은 미국 S&P 500·QQQ 또는 한국 KOSPI·코스닥 종합지수를 한 보고서에서 비교합니다. 심볼별 가격 판정은 `result.benchmarks`에서 조회합니다. 시장 분석 한 건이 정상 완료되면 **OpenAI 5회, Anthropic 1회**를 호출합니다. 각 모델 호출은 자동 재시도 없이 실행합니다. 분석가 3명과 반론 모델은 요청 안에서 직접 검색어와 웹 출처를 선택합니다. 별도 검색용 키 없이 두 모델 공급자의 내장 검색을 사용하며 도구 사용료가 추가될 수 있습니다. 가격·순위 계산용 정형 시세는 Yahoo Finance에서 조회합니다.
+시장 분석은 미국 S&P 500·QQQ 또는 한국 KOSPI·코스닥 종합지수를 한 보고서에서 비교합니다. 심볼별 가격 판정은 `result.benchmarks`에서 조회합니다. 시장 분석 한 건이 정상 완료되면 **OpenAI 5회, Anthropic 1회**를 호출합니다. 각 모델 호출은 자동 재시도 없이 실행합니다. 분석가 3명과 반론 모델은 요청 안에서 직접 검색어와 웹 출처를 선택합니다. 별도 검색용 키 없이 두 모델 공급자의 내장 검색을 사용하며 도구 사용료가 추가될 수 있습니다. 가격 판정용 정형 시세는 Yahoo Finance에서 조회합니다.
 
 `result.searches`에서 검색 목적·실제 검색어와 결과 URL을 확인하고, 채택한 근거 ID로 `result.sources`의 원문과 요약을 조회합니다. [웹 근거 채택 기준](docs/api.md#웹-검색과-근거-조회)을 참고하세요.
 
@@ -132,7 +157,6 @@ OpenAI 모델 세 개는 서로 다른 ID를 지정하고 Chat Completions의 JS
 curl -X POST http://localhost:8000/v1/analyses/market -H 'Content-Type: application/json' -d '{"market":"US"}'
 curl "http://localhost:8000/v1/analyses/$ANALYSIS_ID"
 curl 'http://localhost:8000/v1/market/latest?market=US'
-curl 'http://localhost:8000/v1/sectors/rankings?market=US'
 ```
 
 단위·통합 테스트는 외부 HTTP 전송만 테스트에서 대체합니다. MySQL 검증은 임시 스키마 생성·삭제 권한이 있는 테스트 전용 `TEST_MYSQL_URL`을 설정합니다. 실호출 검증은 `RUN_LIVE_MARKET=1`을 명시한 경우에만 실행합니다. `tests/live`는 미국 1건, `tests/e2e`는 `TEST_API_URL`의 실행 중인 API에 미국·한국 각 1건을 제출합니다. 테스트별로 비용이 발생합니다.

@@ -22,6 +22,9 @@ services:
       MYSQL_USER: research
       MYSQL_PASSWORD: research-local
       MYSQL_ROOT_PASSWORD: root-local
+    # 로컬에서 실행하는 API와 Alembic이 접속하는 포트
+    ports:
+      - "127.0.0.1:13306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:

@@ -77,7 +77,6 @@ def test_analysis_round_trip(client,
     result = detail["result"]
     assert result["summary"]
     if symbol is None:
-        assert result["findings"]["rankings"]
         assert len(result["model_runs"]) == 6
         result = {key: value for key, value in result.items() if key in {
             "market", "symbol", "trading_date", "timezone", "currency", "data_as_of", "workflow_node",

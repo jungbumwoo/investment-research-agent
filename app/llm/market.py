@@ -1,6 +1,8 @@
 import json
+import logging
 import os
 import random
+import sys
 from datetime import UTC, datetime
 
 import httpx
@@ -12,6 +14,7 @@ from app.llm.web_search import resolve
 from app.prompts.market import WEB
 
 ROUTING_VERSION = "medium70-high30-v1"
+logger = logging.getLogger(__name__)
 
 
 def valid_model(node: str, model_id: str) -> bool:
@@ -37,6 +40,19 @@ def route(models):
     return {"tier": tier, "model_id": models[tier], "version": ROUTING_VERSION}
 
 
+def log_failure(node, body):
+    """실패 원인을 좁힐 수 있도록 공급자 응답의 종료 사유, 사용량, 블록 구성을 남긴다."""
+    if not isinstance(body, dict):
+        body = {}
+    blocks = body.get("content") or body.get("output") or []
+    logger.warning(
+        "node=%s stop_reason=%s usage=%s blocks=%s",
+        node, body.get("stop_reason") or body.get("status"), body.get("usage"),
+        [block.get("type") for block in blocks if isinstance(block, dict)],
+        exc_info=sys.exception(),
+    )
+
+
 def market_model(node, model_id, prompt):
     if node in ("sector", "macro", "sentiment"):
         response = httpx.post(
@@ -52,19 +68,25 @@ def market_model(node, model_id, prompt):
         body = response.json()
         return body, body["model"]
     if node == "counter":
+        config = settings()
         response = httpx.post(
             "https://api.anthropic.com/v1/messages",
             headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"},
             json={
-                "model": model_id, "max_tokens": 4096,
+                "model": model_id, "max_tokens": config.counter_max_tokens,
                 "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
                 "messages": [{"role": "user", "content": prompt}],
-            }, timeout=90,
+            }, timeout=config.counter_timeout_seconds,
         )
         response.raise_for_status()
         body = response.json()
         if body.get("stop_reason") == "pause_turn":
+            log_failure(node, body)
             raise MarketError("counter_search_paused")
+        # thinking 토큰도 max_tokens에 포함되므로 잘린 응답은 형식 오류와 구분한다.
+        if body.get("stop_reason") == "max_tokens":
+            log_failure(node, body)
+            raise MarketError("counter_output_truncated")
         return body, body["model"]
     response = httpx.post(
         "https://api.openai.com/v1/chat/completions",
@@ -99,6 +121,7 @@ def invoke(node, tier, model_id, schema, task, data, *, book=None, cutoff=None):
         raise MarketError(f"{node}_http_{exc.response.status_code}") from None
     except Exception:
         raise MarketError(f"{node}_model_failed") from None
+    response_body = content
     try:
         if not valid_model(node, actual):
             raise ValueError
@@ -108,5 +131,9 @@ def invoke(node, tier, model_id, schema, task, data, *, book=None, cutoff=None):
         run = ModelRun(node=node, tier=tier, model_id=model_id, actual_id=actual,
                        provider="anthropic" if node == "counter" else "openai")
         return output, run
+    except MarketError:
+        log_failure(node, response_body)
+        raise
     except (TypeError, ValueError, AttributeError, KeyError, IndexError):
+        log_failure(node, response_body)
         raise MarketError(f"{node}_invalid_response") from None

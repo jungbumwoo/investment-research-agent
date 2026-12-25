@@ -23,25 +23,20 @@ def latest(client, market="US"):
     return client.get("/v1/market/latest", params={"market": market}).json()
 
 
-def rankings(client, market="US"):
-    return client.get("/v1/sectors/rankings", params={"market": market}).json()
-
-
-@pytest.mark.parametrize("path", ["/v1/market/latest", "/v1/sectors/rankings"])
-def test_empty_and_invalid_market(client, path):
+def test_empty_and_invalid_market(client):
     """첫 보고서가 없으면 404를, 시장 누락이나 잘못된 시장은 422를 반환한다."""
     # Given
     queries = [{"market": "US"}, {}, {"market": "UK"}]
 
     # When
-    responses = [client.get(path, params=query) for query in queries]
+    responses = [client.get("/v1/market/latest", params=query) for query in queries]
 
     # Then
     assert [response.status_code for response in responses] == [404, 422, 422]
 
 
 def test_latest_is_market_specific_and_uses_as_of(client):
-    """다른 시장이나 더 과거의 분석이 나중에 끝나도 시장별 최신 보고서와 순위가 유지된다."""
+    """다른 시장이나 더 과거의 분석이 나중에 끝나도 시장별 최신 보고서가 유지된다."""
     # Given
     us = submit(client, as_of="2025-01-03")
     kr = submit(client, "KR", "2025-01-06")
@@ -57,10 +52,6 @@ def test_latest_is_market_specific_and_uses_as_of(client):
     for report in (us, kr):
         market = report["market"]
         assert latest(client, market) == report
-        assert rankings(client, market) == {
-            "analysis_id": report["id"], "market": market, "as_of": report["as_of"],
-            "rankings": report["result"]["findings"]["rankings"],
-        }
 
 
 def test_latest_excludes_failed_verification(client):
@@ -78,7 +69,6 @@ def test_latest_excludes_failed_verification(client):
     # Then
     assert before == second
     assert after == first
-    assert rankings(client)["analysis_id"] == first["id"]
 
 
 @pytest.mark.parametrize("order", [("sector", "macro", "sentiment"), ("sentiment", "macro", "sector")])
@@ -116,10 +106,10 @@ def test_parallel_analysts(client, monkeypatch, order):
 
 
 def test_invalid_model_response_preserves_previous_report(client, monkeypatch):
-    """매크로 응답 형식이 잘못되면 실패 원인을 남기고 기존 최신 보고서와 순위를 보존한다."""
+    """매크로 응답 형식이 잘못되면 실패 원인을 남기고 기존 최신 보고서를 보존한다."""
     # Given
     first = submit(client, as_of="2025-01-03")
-    previous = rankings(client)
+    previous = latest(client)
     original = llm.market_model
 
     def malformed(node, model_id, prompt):
@@ -137,7 +127,7 @@ def test_invalid_model_response_preserves_previous_report(client, monkeypatch):
     assert failed["error"] == "macro_invalid_response"
     assert failed["result"] is None
     assert latest(client) == first
-    assert rankings(client) == previous
+    assert latest(client) == previous
 
 
 def test_evaluation_selection_survives_failure(client, monkeypatch):
@@ -182,7 +172,7 @@ def test_model_trace_and_sources(client):
     assert all(run["actual_id"] for run in report["model_runs"])
     assert all(key in report["sources"] for h in report["hypotheses"].values() for key in h["evidence"])
     assert report == detail["result"]
-    assert rankings(client)["analysis_id"] == detail["id"]
+    assert latest(client) == detail
 
 
 def test_missing_daily_stops_before_model(client, monkeypatch):
@@ -289,7 +279,6 @@ def test_joint_benchmarks(client, monkeypatch, market, primary, secondary):
 
     # When
     detail = submit(client, market)
-    ranks = rankings(client, market)
 
     # Then
     assert detail["status"] == "succeeded", detail["error"]
@@ -306,9 +295,7 @@ def test_joint_benchmarks(client, monkeypatch, market, primary, secondary):
     assert len(first["segments"]) == 1
     assert len(second["segments"]) == 2
     assert first["rationale"] != second["rationale"]
-    assert ranks["analysis_id"] == detail["id"]
-    assert ranks["rankings"] == report["findings"]["rankings"]
-    for row in ranks["rankings"]:
+    for row in report["findings"]["inputs"]["prices"]:
         assert row["relative_daily_pp"] == {primary: 0, secondary: pytest.approx(100 * 2 / 101)}
     facts = [source["facts"] for source in report["sources"].values()]
     intraday = {item["segment"]: item for item in facts if "segment" in item}

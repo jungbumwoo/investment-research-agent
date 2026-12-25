@@ -20,6 +20,7 @@ class SampleExecutor:
     def submit(self, analysis_id: UUID) -> None:
         # 분석 제출 API가 202 응답을 보낸 뒤 BackgroundTasks가 이 메서드를 호출한다.
         # claim은 queued → running 전환에 성공한 호출에만 분석 정보를 반환해 중복 실행을 막는다.
+        logger.info("analysis_id=%s status=submitting", analysis_id)
         analysis = self.repository.claim(analysis_id)
         if analysis is None:
             return
