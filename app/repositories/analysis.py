@@ -93,6 +93,14 @@ class ResearchRepository:
                 )
             )
 
+    def fail_interrupted(self) -> None:
+        with self.sessions.begin() as session:
+            session.execute(
+                update(AnalysisRow)
+                .where(AnalysisRow.status.in_(("queued", "running")))
+                .values(status="failed", result=None, error="analysis_interrupted")
+            )
+
     def list_watchlist(self) -> list[WatchlistItem]:
         with self.sessions() as session:
             rows = session.scalars(

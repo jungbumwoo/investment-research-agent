@@ -16,6 +16,7 @@ async def lifespan(app: FastAPI):
     engine = create_engine(database_url(), pool_pre_ping=True)
     try:
         repository = ResearchRepository(sessionmaker(engine))
+        await run_in_threadpool(repository.fail_interrupted)
         app.state.repository = repository
         app.state.executor = SampleExecutor(repository)
         yield

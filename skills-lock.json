@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "async-python-patterns": {
+      "commit": "dcc9d9131f7005a1b21e215919c591c916f7900f",
+      "computedHash": "d67100fd7366311244c35cc25ffccd12e950bbbda2528b91785129495269b7fd",
+      "skillPath": "plugins/python-development/skills/async-python-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "langchain-agent-experiments": {
+      "commit": "87f84f40e7d7954720e1fa7658054e7c3f8afd0f",
+      "computedHash": "1a3b8bf2f9f9b91fc933cf368017df814385a1b312aea7d198eb837bea4fb5d2",
+      "skillPath": "skills/langchain-agent-experiments/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-monitoring": {
+      "commit": "87f84f40e7d7954720e1fa7658054e7c3f8afd0f",
+      "computedHash": "90e5f1fa07e2760aea87698b54d4a91c376feb2d4cc20cfb6b8d5184066f8e01",
+      "skillPath": "skills/langchain-agent-monitoring/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-build-agent": {
+      "commit": "87f84f40e7d7954720e1fa7658054e7c3f8afd0f",
+      "computedHash": "478cafe1002876cce96db7151995b923131177501e3cfcb38f1f11754521eee1",
+      "skillPath": "skills/langchain-build-agent/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-managed-agents": {
+      "commit": "87f84f40e7d7954720e1fa7658054e7c3f8afd0f",
+      "computedHash": "c285cf1dc2f7efb40732ff110dc30b6322f3ab72cb830cbb159fa07223305953",
+      "skillPath": "skills/langchain-managed-agents/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

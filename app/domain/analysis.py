@@ -32,6 +32,7 @@ class SampleReport(BaseModel):
     currency: Literal["USD", "KRW"]
     data_as_of: datetime
     summary: str
+    workflow_node: Literal["market_analysis", "stock_analysis"] | None = None
 
 
 class AnalysisDetail(BaseModel):
